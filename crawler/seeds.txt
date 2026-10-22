@@ -5,3 +5,6 @@ https://docs.python.org/3/
 https://developer.mozilla.org/en-US/docs/Web
 https://nlp.stanford.edu/IR-book/html/htmledition/irbook.html
 https://en.wikipedia.org/wiki/Information_retrieval
+https://whoosh.readthedocs.io/en/latest/
+https://lucene.apache.org/core/
+https://docs.opensearch.org/latest/

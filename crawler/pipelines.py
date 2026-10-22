@@ -2,14 +2,17 @@
 IRIS - where crawled pages are saved.
 
 PostgresPipeline  -> the `pages` table (only when DATABASE_URL is set, in the shell or in .env)
-JsonLinesPipeline -> crawler/output/pages.jsonl (always; a backup and a file to share with the team)
+JsonLinesPipeline -> crawler/output/pages.jsonl (always; a complete backup file to share with the team)
 
-Both load the pages saved in earlier runs into the spider's duplicate filter,
-so a second crawl only adds new pages.
+Both load the pages saved in earlier runs into the spider's duplicate filter.
+On a re-crawl, ETag / Last-Modified validators avoid downloading unchanged
+content and changed pages replace their earlier version.
 """
 import json
 import os
 from pathlib import Path
+
+from crawler.cleaner import canonicalize
 
 HERE = Path(__file__).parent
 ROOT = HERE.parent
@@ -17,17 +20,22 @@ ROOT = HERE.parent
 # Columns the crawler can fill. Only the ones that exist in the table are written,
 # so the pipeline also works with the minimal contract table pages(id, url, title, text, crawled_at).
 PAGE_COLUMNS = ["url", "site", "title", "description", "language", "text",
-                "word_count", "content_hash", "crawled_at"]
+                "word_count", "content_hash", "etag", "last_modified",
+                "crawled_at", "updated_at"]
 
 CREATE_PAGES_SQL = (HERE / "pages_table.sql").read_text(encoding="utf-8") \
     if (HERE / "pages_table.sql").exists() else ""
 
 
 def ensure_pages_table(cur):
-    """Create the pages table only if it does not exist yet (never touches the team's own table)."""
-    cur.execute("SELECT to_regclass('pages')")
-    if cur.fetchone()[0] is None:
-        cur.execute(CREATE_PAGES_SQL)
+    """Create or upgrade the crawler table with additive Week 3 fields only."""
+    cur.execute(CREATE_PAGES_SQL)
+
+
+def existing_page_columns(cur):
+    cur.execute("SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema = current_schema() AND table_name = 'pages'")
+    return {row[0] for row in cur.fetchall()}
 
 
 def database_url():
@@ -52,6 +60,7 @@ class PostgresPipeline:
         self.columns = []
         self.pending = 0
         self.inserted = 0
+        self.updated = 0
 
     def open_spider(self, spider=None):
         spider = spider or self.spider
@@ -74,32 +83,43 @@ class PostgresPipeline:
 
         with self.conn.cursor() as cur:
             ensure_pages_table(cur)
-            cur.execute("SELECT column_name FROM information_schema.columns "
-                        "WHERE table_schema = current_schema() AND table_name = 'pages'")
-            existing = {row[0] for row in cur.fetchall()}
+            existing = existing_page_columns(cur)
             self.columns = [c for c in PAGE_COLUMNS if c in existing]
             missing = [c for c in PAGE_COLUMNS if c not in existing]
             if missing:
                 spider.logger.warning("pages table has no column(s) %s; they are not saved.", missing)
 
-            hash_col = "content_hash" if "content_hash" in existing else "NULL"
-            cur.execute(f"SELECT url, {hash_col} FROM pages")
+            state_columns = [c for c in ("url", "content_hash", "etag", "last_modified")
+                             if c in existing]
+            cur.execute(f"SELECT {', '.join(state_columns)} FROM pages")
             rows = cur.fetchall()
         self.conn.commit()
-        spider.dedup.load(urls=(r[0] for r in rows), hashes=(r[1] for r in rows))
+        spider.dedup.load_pages(
+            [dict(zip(state_columns, row)) for row in rows]
+        )
         spider.logger.info("PostgreSQL connected: %d pages already in the table.", len(rows))
 
         cols = ", ".join(self.columns)
         marks = ", ".join(["%s"] * len(self.columns))
         self.insert_sql = f"INSERT INTO pages ({cols}) VALUES ({marks})"
+        update_columns = [c for c in self.columns if c != "url"]
+        assignments = ", ".join(f"{c} = %s" for c in update_columns)
+        self.update_sql = f"UPDATE pages SET {assignments} WHERE url = %s"
+        self.update_columns = update_columns
 
     def process_item(self, item, spider=None):
         if self.conn is None:
             return item
         with self.conn.cursor() as cur:
-            # check first, so it also works if the team's table has no UNIQUE constraint on url
-            cur.execute("SELECT 1 FROM pages WHERE url = %s", [item["url"]])
-            if cur.fetchone() is None:
+            if item.get("_operation") == "update":
+                cur.execute(self.update_sql,
+                            [item.get(c) for c in self.update_columns] + [item["url"]])
+                if cur.rowcount:
+                    self.updated += 1
+                else:
+                    cur.execute(self.insert_sql, [item.get(c) for c in self.columns])
+                    self.inserted += 1
+            else:
                 cur.execute(self.insert_sql, [item.get(c) for c in self.columns])
                 self.inserted += 1
         self.pending += 1
@@ -114,7 +134,8 @@ class PostgresPipeline:
             return
         self.conn.commit()
         self.conn.close()
-        spider.logger.info("PostgreSQL: %d new rows inserted into pages.", self.inserted)
+        spider.logger.info("PostgreSQL: %d new rows and %d changed rows saved to pages.",
+                           self.inserted, self.updated)
 
     @classmethod
     def from_crawler(cls, crawler):
@@ -129,12 +150,13 @@ class PostgresPipeline:
 
 # --------------------------------------------------------------------------- JSON Lines
 class JsonLinesPipeline:
-    """Appends one JSON object per line. Delete the file (or use --fresh) to start over."""
+    """Maintain a complete JSONL snapshot, replacing records whose URL changed."""
 
     def __init__(self, path):
         self.path = Path(path)
-        self.file = None
+        self.rows = {}
         self.written = 0
+        self.updated = 0
 
     @classmethod
     def from_crawler(cls, crawler):
@@ -148,7 +170,6 @@ class JsonLinesPipeline:
     def open_spider(self, spider=None):
         spider = self._spider(spider)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        urls, hashes = [], []
         if self.path.exists():
             with self.path.open(encoding="utf-8") as fh:
                 for line in fh:
@@ -156,21 +177,28 @@ class JsonLinesPipeline:
                         row = json.loads(line)
                     except json.JSONDecodeError:
                         continue
-                    urls.append(row.get("url"))
-                    hashes.append(row.get("content_hash"))
-        spider.dedup.load(urls=urls, hashes=hashes)
-        if urls:
-            spider.logger.info("JSON Lines: %d pages already in %s (new pages are appended).",
-                               len(urls), self.path)
-        self.file = self.path.open("a", encoding="utf-8")
+                    if row.get("url"):
+                        self.rows[canonicalize(row["url"])] = row
+        spider.dedup.load_pages(self.rows.values())
+        if self.rows:
+            spider.logger.info("JSON Lines: %d pages already in %s (changed records replace them).",
+                               len(self.rows), self.path)
 
     def process_item(self, item, spider=None):
-        self.file.write(json.dumps(dict(item), ensure_ascii=False) + "\n")
+        row = {key: value for key, value in dict(item).items() if not key.startswith("_")}
+        key = canonicalize(row["url"])
+        if key in self.rows:
+            self.updated += 1
+        self.rows[key] = row
         self.written += 1
         return item
 
     def close_spider(self, spider=None):
         spider = self._spider(spider)
-        if self.file:
-            self.file.close()
-        spider.logger.info("JSON Lines: %d new pages written to %s", self.written, self.path)
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        with tmp.open("w", encoding="utf-8") as fh:
+            for row in self.rows.values():
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        tmp.replace(self.path)
+        spider.logger.info("JSON Lines: %d records changed (%d updates); %d total pages in %s",
+                           self.written, self.updated, len(self.rows), self.path)

@@ -39,6 +39,7 @@ BLOCK_TAGS = {
     "pre", "section", "dd", "dt", "dl", "blockquote", "table", "figcaption", "hr",
 }
 TRACKING_PARAMS = re.compile(r"^(utm_\w+|fbclid|gclid|mc_cid|mc_eid|ref|source)$", re.IGNORECASE)
+IR_BOOK_NAV_LABELS = {"next", "up", "previous"}
 
 
 # --------------------------------------------------------------------------- URLs
@@ -91,7 +92,28 @@ def _is_boilerplate(el):
     return bool(marks.strip()) and bool(BOILERPLATE.search(marks))
 
 
-def extract_page(html, url, min_words=MIN_WORDS):
+def _main_node(doc):
+    """Return the first explicit main-content container, if the page has one."""
+    for xp in MAIN_SELECTORS:
+        found = doc.xpath(xp)
+        if found:
+            return found[0]
+    return None
+
+
+def _remove_ir_book_navigation(main):
+    """Drop the small Next / Up / Previous link bar used by the online IR book.
+
+    Its navigation links are inside the otherwise useful page body, so the
+    generic nav/header selectors do not always see them.
+    """
+    for link in list(main.xpath(".//a")):
+        label = normalize_text(link.text_content()).strip().lower().rstrip(":»›")
+        if label in IR_BOOK_NAV_LABELS and link.getparent() is not None:
+            link.drop_tree()
+
+
+def extract_page(html, url, min_words=MIN_WORDS, default_language=None, site=None):
     """Return the clean content of one HTML page, or None if it is too thin to index."""
     if not html or not html.strip():
         return None
@@ -105,26 +127,30 @@ def extract_page(html, url, min_words=MIN_WORDS):
         "//meta[@name='description']/@content",
         "//meta[@property='og:description']/@content",
     ])
-    language = (doc.get("lang") or doc.get("xml:lang") or "").split("-")[0].lower() or "unknown"
+    language = (doc.get("lang") or doc.get("xml:lang") or "").split("-")[0].lower()
+    language = language or default_language or "unknown"
+
+    # Find a marked main region before removing boilerplate. Some documentation
+    # themes call its outer content wrapper ``*-nav-content``; it is not a menu
+    # when it contains the actual ``main`` / ``role=main`` node.
+    main = _main_node(doc)
+    main_ancestors = set(main.iterancestors()) | {main} if main is not None else set()
 
     # 1. remove tags that never hold content
     for el in doc.xpath("//" + " | //".join(DROP_TAGS)):
         el.drop_tree()
     # 2. remove menus, sidebars, cookie bars, ... found by role / class / id
     for el in [e for e in doc.iter() if isinstance(e.tag, str) and _is_boilerplate(e)]:
-        if el.getparent() is not None:
+        if el not in main_ancestors and el.getparent() is not None:
             el.drop_tree()
 
     # 3. keep only the main content area when the page marks one
-    main = None
-    for xp in MAIN_SELECTORS:
-        found = doc.xpath(xp)
-        if found:
-            main = found[0]
-            break
     if main is None:
         body = doc.xpath("//body")
         main = body[0] if body else doc
+
+    if site == "ir-book":
+        _remove_ir_book_navigation(main)
 
     # 4. block elements end with a line break so words from different paragraphs don't stick together
     for el in main.iter():

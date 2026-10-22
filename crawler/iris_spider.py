@@ -31,7 +31,8 @@ USER_AGENT = "IRIS-StudentCrawler/0.1 (CIU capstone project; +https://github.com
 class SiteRules:
     """Crawl rules for one website."""
 
-    def __init__(self, name, host, start_url, max_pages, max_depth, allow, deny):
+    def __init__(self, name, host, start_url, max_pages, max_depth, allow, deny,
+                 default_language=None):
         self.name = name
         self.host = host
         self.start_url = start_url
@@ -39,6 +40,7 @@ class SiteRules:
         self.max_depth = int(max_depth)
         self.allow = [re.compile(p) for p in allow]
         self.deny = [re.compile(p, re.IGNORECASE) for p in deny]
+        self.default_language = default_language
 
     def accepts(self, url):
         """True if the URL is on this site and its path is allowed."""
@@ -82,6 +84,7 @@ def load_rules(seeds_file, sites_file, only=None, max_pages=None):
             max_depth=site.get("max_depth", defaults.get("max_depth", 3)),
             allow=allow,
             deny=defaults.get("deny", []) + site.get("deny", []),
+            default_language=site.get("default_language"),
         ))
     return rules
 
@@ -122,6 +125,8 @@ class IrisSpider(scrapy.Spider):
         "DOWNLOAD_TIMEOUT": 20,
         "DOWNLOAD_MAXSIZE": 5 * 1024 * 1024,
         "RETRY_TIMES": 2,
+        # A conditional request can return 304 without a response body.
+        "HTTPERROR_ALLOWED_CODES": [304],
         # breadth-first: pages close to the seed first
         "DEPTH_PRIORITY": 1,
         "SCHEDULER_DISK_QUEUE": "scrapy.squeues.PickleFifoDiskQueue",
@@ -145,12 +150,25 @@ class IrisSpider(scrapy.Spider):
         self.skipped = Counter()             # why pages were not saved
         self.errors = Counter()              # failed downloads per site
         self.words = Counter()
+        self.updated = Counter()
+        self.not_modified = Counter()
         self.started = time.time()
 
     # ---- helpers used by the middleware and the pipelines
     def site_is_full(self, site):
         rules = self.rules_by_name.get(site)
         return rules is not None and self.saved[site] >= rules.max_pages
+
+    def request_for(self, url, site, dont_filter=False):
+        """Build a request with validators when this URL was stored before."""
+        return scrapy.Request(
+            url,
+            callback=self.parse,
+            errback=self.on_error,
+            headers=self.dedup.conditional_headers(url),
+            meta={"site": site},
+            dont_filter=dont_filter,
+        )
 
     # ---- start
     async def start(self):                   # Scrapy >= 2.13
@@ -161,8 +179,7 @@ class IrisSpider(scrapy.Spider):
         for rules in self.rules:
             self.logger.info("Seed %-12s %s (max %d pages, depth %d)",
                              rules.name, rules.start_url, rules.max_pages, rules.max_depth)
-            yield scrapy.Request(rules.start_url, callback=self.parse, errback=self.on_error,
-                                 meta={"site": rules.name}, dont_filter=True)
+            yield self.request_for(rules.start_url, rules.name, dont_filter=True)
 
     # ---- every downloaded page
     def parse(self, response):
@@ -171,22 +188,32 @@ class IrisSpider(scrapy.Spider):
         if self.site_is_full(site):
             return
 
-        content_type = response.headers.get("Content-Type", b"").decode("latin-1").lower()
-        if "html" not in content_type:
-            self.skipped["not_html"] += 1
-            return
-
         url = canonicalize(response.url)
         if not rules.accepts(url):             # a redirect led outside the allowed area
             self.skipped["redirect_outside"] += 1
             return
 
-        if not self.dedup.is_new_url(url):
+        persisted = self.dedup.known_page(url)
+        if response.status == 304:
+            self.not_modified[site] += 1
+            self.skipped["not_modified"] += 1
+            return
+
+        content_type = response.headers.get("Content-Type", b"").decode("latin-1").lower()
+        if "html" not in content_type:
+            self.skipped["not_html"] += 1
+            return
+
+        first_seen = self.dedup.is_new_url(url)
+        if not first_seen and persisted is None:
             self.skipped["duplicate_url"] += 1
         else:
-            page = extract_page(response.text, url)
+            page = extract_page(response.text, url, default_language=rules.default_language,
+                                site=site)
             if page is None:
                 self.skipped["thin_page"] += 1
+            elif persisted and persisted.get("content_hash") == page["content_hash"]:
+                self.skipped["unchanged_text"] += 1
             elif not self.dedup.is_new_content(page["content_hash"]):
                 self.skipped["duplicate_text"] += 1
             else:
@@ -194,7 +221,16 @@ class IrisSpider(scrapy.Spider):
                 self.words[site] += page["word_count"]
                 page["site"] = site
                 page["depth"] = response.meta.get("depth", 0)
-                page["crawled_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                page["crawled_at"] = now
+                page["updated_at"] = now
+                page["etag"] = response.headers.get(b"ETag", b"").decode("latin-1").strip()
+                page["last_modified"] = response.headers.get(
+                    b"Last-Modified", b""
+                ).decode("latin-1").strip()
+                page["_operation"] = "update" if persisted else "insert"
+                if persisted:
+                    self.updated[site] += 1
                 if self.saved[site] % 50 == 0 or self.saved[site] == rules.max_pages:
                     self.logger.info("%-12s %d / %d pages saved", site, self.saved[site], rules.max_pages)
                 yield page
@@ -208,7 +244,7 @@ class IrisSpider(scrapy.Spider):
                 continue
             link = canonicalize(response.urljoin(href))
             if rules.accepts(link):
-                yield scrapy.Request(link, callback=self.parse, errback=self.on_error, meta={"site": site})
+                yield self.request_for(link, site)
 
     def on_error(self, failure):
         site = failure.request.meta.get("site", "?")
@@ -233,6 +269,8 @@ class IrisSpider(scrapy.Spider):
                     "saved": self.saved[r.name],
                     "words": self.words[r.name],
                     "errors": self.errors[r.name],
+                    "updated": self.updated[r.name],
+                    "not_modified": self.not_modified[r.name],
                 }
                 for r in self.rules
             },

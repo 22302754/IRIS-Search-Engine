@@ -19,6 +19,8 @@ SKIP_LABELS = {
     "thin_page": "Too little text (menus, redirects, empty pages)",
     "duplicate_text": "Same text as a page already saved",
     "duplicate_url": "URL already saved",
+    "unchanged_text": "Fetched text matches the stored version",
+    "not_modified": "Server confirmed the stored version is current (HTTP 304)",
     "not_html": "Not an HTML page",
     "redirect_outside": "Redirected outside the allowed area",
 }
@@ -89,6 +91,15 @@ def build_report(pages_file, stats_file):
                 out.append(f"| {code} | {count:,} |")
             out.append("")
 
+        out += ["## Incremental re-crawl (last run)", "",
+                "| Site | Changed pages saved | Not modified (HTTP 304) |",
+                "| --- | ---: | ---: |"]
+        for name in order:
+            site_stats = run_sites.get(name, {})
+            out.append(f"| {name} | {site_stats.get('updated', 0):,} | "
+                       f"{site_stats.get('not_modified', 0):,} |")
+        out.append("")
+
     if languages:
         out += ["## Page language", "", "| Language | Pages |", "| --- | ---: |"]
         for lang, count in languages.most_common():
@@ -96,7 +107,9 @@ def build_report(pages_file, stats_file):
         out.append("")
 
     out += ["## How to reproduce", "", "```bash",
-            "python -m crawler.run_crawl --fresh", "python -m crawler.crawl_report", "```", ""]
+            "python -m crawler.run_pipeline --fresh",
+            "# Before the indexer is merged: python -m crawler.run_pipeline --fresh --skip-index",
+            "```", ""]
     return "\n".join(out)
 
 

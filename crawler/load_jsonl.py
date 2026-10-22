@@ -2,7 +2,8 @@
 IRIS - load a pages.jsonl file into the PostgreSQL `pages` table.
 
 Teammates use this to get Mohammed's crawl into their own local database
-without crawling again. Pages that are already in the table are skipped.
+without crawling again. A changed URL updates the stored row; unchanged rows
+are skipped.
 
 Run from the repository root (DATABASE_URL must be set in the shell or in .env):
     python -m crawler.load_jsonl crawler/output/pages.jsonl
@@ -11,7 +12,8 @@ import argparse
 import json
 import sys
 
-from crawler.pipelines import PAGE_COLUMNS, database_url, ensure_pages_table
+from crawler.pipelines import (PAGE_COLUMNS, database_url, ensure_pages_table,
+                               existing_page_columns)
 
 
 def main(argv=None):
@@ -28,32 +30,39 @@ def main(argv=None):
     conn = psycopg2.connect(url)
     cur = conn.cursor()
     ensure_pages_table(cur)
-    cur.execute("SELECT column_name FROM information_schema.columns "
-                "WHERE table_schema = current_schema() AND table_name = 'pages'")
-    existing = {r[0] for r in cur.fetchall()}
+    existing = existing_page_columns(cur)
     columns = [c for c in PAGE_COLUMNS if c in existing]
-    cur.execute("SELECT url FROM pages")
-    known = {r[0] for r in cur.fetchall()}
-
-    sql = f"INSERT INTO pages ({', '.join(columns)}) VALUES ({', '.join(['%s'] * len(columns))})"
-    added = skipped = 0
+    update_columns = [c for c in columns if c != "url"]
+    insert_sql = (f"INSERT INTO pages ({', '.join(columns)}) "
+                  f"VALUES ({', '.join(['%s'] * len(columns))})")
+    update_sql = (f"UPDATE pages SET "
+                  + ", ".join(f"{column} = %s" for column in update_columns)
+                  + " WHERE url = %s")
+    added = updated = skipped = 0
     with open(args.file, encoding="utf-8") as fh:
         for line in fh:
             line = line.strip()
             if not line:
                 continue
             row = json.loads(line)
-            if row["url"] in known:
+            cur.execute("SELECT content_hash FROM pages WHERE url = %s", [row["url"]])
+            current = cur.fetchone()
+            if current and current[0] == row.get("content_hash"):
                 skipped += 1
                 continue
-            cur.execute(sql, [row.get(c) for c in columns])
-            known.add(row["url"])
-            added += 1
+            if current:
+                cur.execute(update_sql,
+                            [row.get(c) for c in update_columns] + [row["url"]])
+                updated += 1
+            else:
+                cur.execute(insert_sql, [row.get(c) for c in columns])
+                added += 1
     conn.commit()
     cur.execute("SELECT count(*) FROM pages")
     total = cur.fetchone()[0]
     conn.close()
-    print(f"Added {added} pages, skipped {skipped} already in the table. The table now has {total} pages.")
+    print(f"Added {added} pages, updated {updated}, skipped {skipped} unchanged. "
+          f"The table now has {total} pages.")
 
 
 if __name__ == "__main__":

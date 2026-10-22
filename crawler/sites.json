@@ -12,7 +12,7 @@
     {
       "name": "books",
       "host": "books.toscrape.com",
-      "max_pages": 250,
+      "max_pages": 500,
       "max_depth": 4,
       "allow": [
         "^/$",
@@ -23,7 +23,7 @@
     {
       "name": "quotes",
       "host": "quotes.toscrape.com",
-      "max_pages": 150,
+      "max_pages": 300,
       "max_depth": 4,
       "allow": [
         "^/$",
@@ -35,7 +35,7 @@
     {
       "name": "python-docs",
       "host": "docs.python.org",
-      "max_pages": 250,
+      "max_pages": 700,
       "max_depth": 4,
       "allow": [
         "^/3/"
@@ -48,7 +48,7 @@
     {
       "name": "mdn",
       "host": "developer.mozilla.org",
-      "max_pages": 250,
+      "max_pages": 600,
       "max_depth": 3,
       "allow": [
         "^/en-US/docs/Web(/|$)"
@@ -64,6 +64,7 @@
       "host": "nlp.stanford.edu",
       "max_pages": 260,
       "max_depth": 3,
+      "default_language": "en",
       "allow": [
         "^/IR-book/html/htmledition/[A-Za-z0-9_-]+\\.html$"
       ]
@@ -71,13 +72,43 @@
     {
       "name": "wikipedia",
       "host": "en.wikipedia.org",
-      "max_pages": 200,
+      "max_pages": 500,
       "max_depth": 2,
       "allow": [
         "^/wiki/[^:]+$"
       ],
       "deny": [
         "^/wiki/Main_Page$"
+      ]
+    },
+    {
+      "name": "whoosh",
+      "host": "whoosh.readthedocs.io",
+      "max_pages": 300,
+      "max_depth": 4,
+      "default_language": "en",
+      "allow": [
+        "^/en/latest(/|$)"
+      ]
+    },
+    {
+      "name": "lucene",
+      "host": "lucene.apache.org",
+      "max_pages": 400,
+      "max_depth": 4,
+      "default_language": "en",
+      "allow": [
+        "^/core(/|$)"
+      ]
+    },
+    {
+      "name": "opensearch",
+      "host": "docs.opensearch.org",
+      "max_pages": 500,
+      "max_depth": 4,
+      "default_language": "en",
+      "allow": [
+        "^/latest(/|$)"
       ]
     }
   ]

@@ -15,11 +15,45 @@ class Deduplicator:
     def __init__(self):
         self.urls = set()
         self.hashes = set()
+        self.page_states = {}
 
     def load(self, urls=(), hashes=()):
         """Register pages that were saved in an earlier run."""
         self.urls.update(canonicalize(u) for u in urls if u)
         self.hashes.update(h for h in hashes if h)
+
+    def load_pages(self, pages):
+        """Register persisted pages and the validators needed for a re-crawl."""
+        for page in pages:
+            url = page.get("url")
+            if not url:
+                continue
+            key = canonicalize(url)
+            state = {
+                "content_hash": page.get("content_hash"),
+                "etag": page.get("etag"),
+                "last_modified": page.get("last_modified"),
+            }
+            self.urls.add(key)
+            if state["content_hash"]:
+                self.hashes.add(state["content_hash"])
+            self.page_states[key] = state
+
+    def known_page(self, url):
+        """Return a persisted page's fingerprint/validators, if it has one."""
+        return self.page_states.get(canonicalize(url))
+
+    def conditional_headers(self, url):
+        """HTTP cache validators for a saved page; empty for a newly discovered URL."""
+        page = self.known_page(url)
+        if not page:
+            return {}
+        headers = {}
+        if page.get("etag"):
+            headers["If-None-Match"] = page["etag"]
+        if page.get("last_modified"):
+            headers["If-Modified-Since"] = page["last_modified"]
+        return headers
 
     def is_new_url(self, url):
         """True the first time a URL is seen; False for every repeat. Registers the URL."""

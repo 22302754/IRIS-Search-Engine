@@ -10,7 +10,7 @@
 <body class="home-view">
   <header class="home-top">
     <nav class="site-links" aria-label="Search history">
-      <a href="{{ url_for('history_page') }}">Search history</a>
+      <a class="history-link" href="{{ url_for('history_page') }}">{% include "_icon_history.html" %}Search history</a>
     </nav>
   </header>
 

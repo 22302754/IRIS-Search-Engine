@@ -106,3 +106,30 @@ def test_incremental_build_picks_up_a_new_page(e2e_database):
     assert result["mode"] == "incremental" and result["changed_pages"] == 1
     payload = web_app.app.test_client().get("/search?q=postings+table").get_json()
     assert payload["results"][0]["url"] == "https://e2e.test/postgres"
+
+
+def test_emphasized_words_reach_the_index_the_ranking_and_the_database_page(e2e_database):
+    import psycopg2
+
+    from indexer.build import build_index
+
+    with psycopg2.connect(e2e_database) as conn, conn.cursor() as cur:
+        cur.execute("UPDATE pages SET emphasis = 'Web crawler' WHERE url = 'https://e2e.test/crawler'")
+    build_index(e2e_database, force_full=True)
+    with psycopg2.connect(e2e_database) as conn, conn.cursor() as cur:
+        cur.execute("SELECT t.term, p.emph FROM postings AS p JOIN terms AS t ON t.id = p.term_id "
+                    "JOIN pages AS pg ON pg.id = p.page_id WHERE pg.url = 'https://e2e.test/crawler' AND p.emph > 0")
+        assert dict(cur.fetchall()) == {"web": 1, "crawler": 1}
+        cur.execute("SELECT id FROM pages WHERE url = 'https://e2e.test/crawler'")
+        page_id = cur.fetchone()[0]
+
+    client = web_app.app.test_client()
+    details = client.get(f"/explain?q=web+crawler&id={page_id}").get_data(as_text=True)
+    assert "Formatting bonus" in details and "crawler ×1" in details
+
+    page = client.get(f"/database?id={page_id}").get_data(as_text=True)
+    assert "https://e2e.test/crawler" in page and "<b>crawler</b>" in page and "postings" in page
+    assert client.get("/database").status_code == 200                       # default example page
+    assert client.get("/database?id=99999").status_code == 404
+    how = client.get("/how-it-works").get_data(as_text=True)
+    assert "Index terms" in how                                              # live numbers of the collection

@@ -124,3 +124,16 @@ def test_fetch_pages_retries_a_dropped_connection(monkeypatch):
     monkeypatch.setattr(build, "_read_pages", fake_read)
     monkeypatch.setattr(build.time, "sleep", lambda seconds: None)
     assert build._fetch_pages("postgresql://test", batch_size=3, log=lambda msg: None) == pages
+
+
+def test_emphasized_terms_are_counted_only_when_in_the_page_text():
+    from indexer.build import _emphasis_counts, _posting_rows
+
+    documents = [(1, "Inverted index maps terms to postings", "Inverted index\nunrelated"), (2, "web crawler", "")]
+    term_frequencies, _, _ = _prepare_index(documents)
+    emphasis = _emphasis_counts(documents, term_frequencies)
+    assert dict(emphasis[1]) == {"invert": 1, "index": 1}            # "unrelated" is not in the text
+    assert 2 not in emphasis
+    term_ids = {term: number for number, term in enumerate(sorted({t for f in term_frequencies.values() for t in f}))}
+    rows = {(page_id, term_id): emph for term_id, page_id, tf, emph in _posting_rows(term_frequencies, term_ids, emphasis)}
+    assert rows[(1, term_ids["index"])] == 1 and rows[(1, term_ids["map"])] == 0 and rows[(2, term_ids["web"])] == 0

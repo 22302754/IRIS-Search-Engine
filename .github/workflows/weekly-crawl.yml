@@ -9,6 +9,11 @@ on:
   schedule:
     - cron: "0 2 * * 1,4"
   workflow_dispatch:
+    inputs:
+      refresh_emphasis:
+        description: "Also download every page once more to fill its bold / italic / underline words (one time, about 20 min)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -52,6 +57,10 @@ jobs:
 
       - name: Back up the database before changing it
         run: python -m infra.backup_db --out backups
+
+      - name: Fill emphasized words of the pages already crawled (only when ticked)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.refresh_emphasis }}
+        run: python -m crawler.refresh_emphasis
 
       - name: Crawl -> report -> index
         run: python run_pipeline.py

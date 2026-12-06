@@ -3,6 +3,7 @@
 -- Contract columns: id, url, title, text, crawled_at. The others are extra information from the crawler.
 -- Week 3: etag, last_modified and updated_at support incremental re-crawls; the indexer can
 -- re-index only pages with updated_at later than its last run.
+-- December 2026: emphasis keeps the words the page writes in bold, italic, underline or sub-headings.
 
 CREATE TABLE IF NOT EXISTS pages (
     id            SERIAL PRIMARY KEY,
@@ -17,7 +18,8 @@ CREATE TABLE IF NOT EXISTS pages (
     etag          TEXT,
     last_modified TEXT,
     crawled_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at    TIMESTAMPTZ
+    updated_at    TIMESTAMPTZ,
+    emphasis      TEXT        NOT NULL DEFAULT ''   -- bold, italic, underlined and sub-heading text
 );
 
 CREATE INDEX IF NOT EXISTS pages_site_idx         ON pages (site);

@@ -37,7 +37,7 @@ def _read_pages(cursor, *, updated_after=None, updated_before=None,
             parameters.append(updated_before)
         parameters.append(batch_size)
         cursor.execute(
-            "SELECT id, text FROM pages WHERE "
+            "SELECT id, text, emphasis FROM pages WHERE "
             + " AND ".join(conditions)
             + " ORDER BY id LIMIT %s",
             parameters,
@@ -50,6 +50,31 @@ def _read_pages(cursor, *, updated_after=None, updated_before=None,
     return documents
 
 
+def _emphasis_counts(documents, term_frequencies):
+    """{page_id: Counter(term -> times in the emphasized text)}, only for terms that are in the page text.
+
+    A document is (page_id, text) or (page_id, text, emphasis); emphasis is the bold, italic, underlined
+    and sub-heading text the crawler kept (pages.emphasis)."""
+    counts = {}
+    for document in documents:
+        if len(document) < 3 or not document[2]:
+            continue
+        page_id = document[0]
+        in_text = term_frequencies.get(page_id, {})
+        found = Counter(term for term in preprocess(document[2]) if term in in_text)
+        if found:
+            counts[page_id] = found
+    return counts
+
+
+def _posting_rows(term_frequencies, term_ids, emphasis):
+    """(term_id, page_id, tf, emph) for every term of every page."""
+    for page_id, frequencies in term_frequencies.items():
+        emph = emphasis.get(page_id, {})
+        for term, frequency in frequencies.items():
+            yield term_ids[term], page_id, frequency, min(emph.get(term, 0), 32767)
+
+
 def _prepare_index(documents):
     """Return term frequencies, document frequencies, and TF-IDF vector norms."""
     documents = list(documents)
@@ -57,7 +82,7 @@ def _prepare_index(documents):
     term_frequencies = {}
     document_frequencies = Counter()
 
-    for page_id, text in documents:
+    for page_id, text, *_ in documents:
         frequencies = Counter(preprocess(text or ""))
         term_frequencies[page_id] = frequencies
         document_frequencies.update(frequencies.keys())
@@ -77,6 +102,15 @@ def _prepare_index(documents):
 
 
 def _ensure_schema(cursor):
+    # December 2026: pages.emphasis (filled by the crawler) and postings.emph (filled here) for the formatting bonus.
+    # ALTER needs a short exclusive lock, so it runs only when a column is really missing.
+    cursor.execute("SELECT to_regclass('pages') IS NOT NULL")
+    if cursor.fetchone()[0]:
+        cursor.execute("SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+                       "AND table_name = 'pages' AND column_name = 'emphasis'")
+        if cursor.fetchone() is None:
+            cursor.execute("SET LOCAL lock_timeout = '10s'")
+            cursor.execute("ALTER TABLE pages ADD COLUMN IF NOT EXISTS emphasis TEXT NOT NULL DEFAULT ''")
     cursor.execute(
         """
         CREATE TABLE IF NOT EXISTS terms (
@@ -112,8 +146,15 @@ def _ensure_schema(cursor):
         )
         """
     )
-    # Covering index: a query word's postings (page_id, tf) are read from the index alone, never from the table
-    cursor.execute("CREATE INDEX IF NOT EXISTS postings_term_covering_idx ON postings (term_id) INCLUDE (page_id, tf)")
+    cursor.execute("SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+                   "AND table_name = 'postings' AND column_name = 'emph'")
+    if cursor.fetchone() is None:
+        cursor.execute("SET LOCAL lock_timeout = '10s'")
+        cursor.execute("ALTER TABLE postings ADD COLUMN IF NOT EXISTS emph SMALLINT NOT NULL DEFAULT 0")
+    # Covering index: a query word's postings (page_id, tf, emph) are read from the index alone, never from the table
+    cursor.execute("CREATE INDEX IF NOT EXISTS postings_term_cover_emph_idx ON postings (term_id) "
+                   "INCLUDE (page_id, tf, emph)")
+    cursor.execute("DROP INDEX IF EXISTS postings_term_covering_idx")
     cursor.execute("DROP INDEX IF EXISTS postings_term_id_idx")
     cursor.execute("CREATE INDEX IF NOT EXISTS postings_page_id_idx ON postings (page_id)")
 
@@ -185,20 +226,16 @@ def _copy_rows(cursor, table, columns, rows, chunk=200_000):
     return count
 
 
-def _insert_postings(cursor, term_frequencies, term_ids):
+def _insert_postings(cursor, term_frequencies, term_ids, emphasis=None):
     """Write posting rows in bounded batches."""
-    posting_rows = (
-        (term_ids[term], page_id, frequency)
-        for page_id, frequencies in term_frequencies.items()
-        for term, frequency in frequencies.items()
-    )
+    posting_rows = _posting_rows(term_frequencies, term_ids, emphasis or {})
     batch = []
     for posting in posting_rows:
         batch.append(posting)
         if len(batch) == _BATCH_SIZE:
             execute_values(
                 cursor,
-                "INSERT INTO postings (term_id, page_id, tf) VALUES %s",
+                "INSERT INTO postings (term_id, page_id, tf, emph) VALUES %s",
                 batch,
                 page_size=_BATCH_SIZE,
             )
@@ -206,7 +243,7 @@ def _insert_postings(cursor, term_frequencies, term_ids):
     if batch:
         execute_values(
             cursor,
-            "INSERT INTO postings (term_id, page_id, tf) VALUES %s",
+            "INSERT INTO postings (term_id, page_id, tf, emph) VALUES %s",
             batch,
             page_size=_BATCH_SIZE,
         )
@@ -231,7 +268,7 @@ def _replace_changed_pages(cursor, documents):
     if not documents:
         return
 
-    page_ids = [page_id for page_id, _ in documents]
+    page_ids = [document[0] for document in documents]
     cursor.execute("DELETE FROM postings WHERE page_id = ANY(%s)", (page_ids,))
     term_frequencies, document_frequencies, _ = _prepare_index(documents)
     if not document_frequencies:
@@ -248,7 +285,7 @@ def _replace_changed_pages(cursor, documents):
         (list(document_frequencies),),
     )
     term_ids = {term: term_id for term_id, term in cursor.fetchall()}
-    _insert_postings(cursor, term_frequencies, term_ids)
+    _insert_postings(cursor, term_frequencies, term_ids, _emphasis_counts(documents, term_frequencies))
 
 
 def _refresh_document_frequencies_and_norms(cursor):
@@ -364,10 +401,8 @@ def build_index(database_url=None, *, force_full=False):
                     )
                     term_ids = {term: term_id for term_id, term in inserted_terms}
                 postings = _copy_rows(
-                    cursor, "postings", ["term_id", "page_id", "tf"],
-                    ((term_ids[term], page_id, frequency)
-                     for page_id, frequencies in term_frequencies.items()
-                     for term, frequency in frequencies.items()),
+                    cursor, "postings", ["term_id", "page_id", "tf", "emph"],
+                    _posting_rows(term_frequencies, term_ids, _emphasis_counts(documents, term_frequencies)),
                 )
                 _copy_rows(cursor, "page_norms", ["page_id", "norm"], ((pid, repr(n)) for pid, n in norms.items()))
                 result = {"documents": len(documents), "terms": len(document_frequencies),

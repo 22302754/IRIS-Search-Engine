@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IRIS · How results are sorted</title>
+  <link rel="icon" href="{{ url_for('static', filename='iris-logo.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="results-view">
+  <header class="site-header results-header">
+    <a class="back-link" href="{{ url_for('home') }}">&larr; Start page</a>
+    <a class="brand-lockup" href="{{ url_for('home') }}" aria-label="IRIS start page">
+      <img class="brand-symbol" src="{{ url_for('static', filename='iris-logo.svg') }}" alt="">
+      <span class="brand-copy"><span class="brand-name">IRIS</span><span class="brand-descriptor">Search Engine</span></span>
+    </a>
+  </header>
+
+  <main class="results-page explain-page">
+    <section class="results-intro">
+      <div>
+        <p class="eyebrow">HOW IRIS WORKS</p>
+        <h1>How results are sorted</h1>
+        <p class="site-filter">Results are sorted by score, highest first. Only pages that contain every word of the query are shown.</p>
+      </div>
+    </section>
+
+    {% if numbers %}
+    <dl class="start-numbers">
+      <div><dt>Pages</dt><dd>{{ "{:,}".format(numbers.pages) }}</dd></div>
+      <div><dt>Sites</dt><dd>{{ numbers.sites }}</dd></div>
+      <div><dt>Words</dt><dd>{% if numbers.words >= 1000000 %}{{ "%.2f"|format(numbers.words / 1000000) }} M{% else %}{{ "{:,}".format(numbers.words) }}{% endif %}</dd></div>
+      <div><dt>Index terms</dt><dd>{{ "{:,}".format(numbers.terms) }}</dd></div>
+    </dl>
+    {% endif %}
+
+    <section class="start-steps" aria-label="How IRIS works">
+      <article>
+        <span class="step-number">01</span>
+        <h2>Crawl</h2>
+        <p>The crawler reads {{ site_count }} public sites, obeys robots.txt, sends one request per second and keeps
+          only the main text of each page, without menus or duplicates.</p>
+      </article>
+      <article>
+        <span class="step-number">02</span>
+        <h2>Index</h2>
+        <p>Every page is cut into words, lower-cased and stemmed. The inverted index lists, for each word, the pages
+          that contain it and how often. <a href="{{ url_for('database_page') }}">See how it is stored</a>.</p>
+      </article>
+      <article>
+        <span class="step-number">03</span>
+        <h2>Rank</h2>
+        <p>Each page that contains every query word gets a score:</p>
+        <p class="score-formula">score = cosine similarity <span>+ {{ title_bonus }} × query words in the title</span>
+          <span>+ {{ format_bonus }} × query words in bold, italic, underline or sub-headings</span></p>
+        <p>Every result shows its score; <em>How was this ranked?</em> under a result shows each number behind it.</p>
+      </article>
+    </section>
+  </main>
+
+  <footer class="site-footer results-footer">
+    <span>IRIS / HOW IT WORKS</span>
+    {% include "_nav.html" %}
+    <span>TF-IDF · COSINE</span>
+  </footer>
+  <script src="{{ url_for('static', filename='iris.js') }}"></script>
+</body>
+</html>

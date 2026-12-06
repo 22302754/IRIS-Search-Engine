@@ -1,7 +1,7 @@
 """
 IRIS - text cleaning and duplicate helpers used by the crawler.
 
-extract_page(html, url) -> dict with title, text, description, language, word_count
+extract_page(html, url) -> dict with title, text, description, language, word_count, emphasis
                            (or None when the page has too little real text)
 canonicalize(url)       -> one standard form of a URL, so the same page is not crawled twice
 content_hash(text)      -> fingerprint of the page text, so copies at different URLs are skipped
@@ -38,6 +38,10 @@ BLOCK_TAGS = {
     "p", "div", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "br", "tr", "td", "th",
     "pre", "section", "dd", "dt", "dl", "blockquote", "table", "figcaption", "hr",
 }
+# Words the page itself marks as important: bold, italic, underlined, and sub-headings of the main content.
+# The ranker gives a small bonus to a query word found here (supervisor's request, December 2026).
+EMPHASIS_TAGS = ("b", "strong", "i", "em", "u", "h2", "h3", "h4")
+MAX_EMPHASIS_CHARS = 20000
 TRACKING_PARAMS = re.compile(r"^(utm_\w+|fbclid|gclid|mc_cid|mc_eid|ref|source)$", re.IGNORECASE)
 
 
@@ -130,8 +134,25 @@ def _find_main(doc):
     return None
 
 
+def _emphasis_text(main):
+    """Text of the bold, italic, underlined and sub-heading elements inside the main content, one per line."""
+    parts = []
+    for el in main.iter(*EMPHASIS_TAGS):
+        if any(parent.tag in EMPHASIS_TAGS for parent in el.iterancestors()):
+            continue                          # <b><i>word</i></b>: count the word once
+        value = re.sub(r"\s+", " ", el.text_content()).strip()
+        if value:
+            parts.append(value)
+    return "\n".join(parts)[:MAX_EMPHASIS_CHARS]
+
+
 def _main_text(doc, protect_main=False):
     """Clean text of the main content area of a parsed page."""
+    return _main_content(doc, protect_main)[0]
+
+
+def _main_content(doc, protect_main=False):
+    """(clean text, emphasized text) of the main content area of a parsed page."""
     protected = set()
     if protect_main:
         main = _find_main(doc)
@@ -157,11 +178,13 @@ def _main_text(doc, protect_main=False):
         body = doc.xpath("//body")
         main = body[0] if body else doc
 
-    # 4. block elements end with a line break so words from different paragraphs don't stick together
+    # 4. emphasized words, read before the line breaks below are added
+    emphasis = _emphasis_text(main)
+    # 5. block elements end with a line break so words from different paragraphs don't stick together
     for el in main.iter():
         if isinstance(el.tag, str) and el.tag in BLOCK_TAGS:
             el.tail = "\n" + (el.tail or "")
-    return normalize_text(main.text_content())
+    return normalize_text(main.text_content()), emphasis
 
 
 def extract_page(html, url, min_words=MIN_WORDS):
@@ -180,13 +203,13 @@ def extract_page(html, url, min_words=MIN_WORDS):
     ])
     language = (doc.get("lang") or doc.get("xml:lang") or "").split("-")[0].lower() or "unknown"
 
-    text = _main_text(doc)
+    text, emphasis = _main_content(doc)
     if len(text.split()) < min_words:
         # Some themes (e.g. Read the Docs) put the article inside a wrapper whose class looks like
         # navigation ("wy-nav-content"). Try again, this time protecting the main area and its parents.
-        retry = _main_text(lxml.html.fromstring(html), protect_main=True)
+        retry, retry_emphasis = _main_content(lxml.html.fromstring(html), protect_main=True)
         if len(retry.split()) > len(text.split()):
-            text = retry
+            text, emphasis = retry, retry_emphasis
     word_count = len(text.split())
     if word_count < min_words:
         return None
@@ -199,4 +222,5 @@ def extract_page(html, url, min_words=MIN_WORDS):
         "text": text,
         "word_count": word_count,
         "content_hash": content_hash(text),
+        "emphasis": emphasis,
     }

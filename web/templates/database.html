@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IRIS · How we store information</title>
+  <link rel="icon" href="{{ url_for('static', filename='iris-logo.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="results-view">
+  <header class="site-header results-header">
+    <a class="back-link" href="{{ url_for('home') }}">&larr; Start page</a>
+    <a class="brand-lockup" href="{{ url_for('home') }}" aria-label="IRIS Search Engine start page">
+      <img class="brand-symbol" src="{{ url_for('static', filename='iris-logo.svg') }}" alt="">
+      <span class="brand-copy">
+        <span class="brand-name">IRIS</span>
+        <span class="brand-descriptor">Search Engine</span>
+      </span>
+    </a>
+  </header>
+
+  <main class="results-page explain-page database-page">
+    <section class="results-intro">
+      <div>
+        <p class="eyebrow">DATABASE · POSTGRESQL ON SUPABASE</p>
+        <h1>How IRIS stores its information</h1>
+        <p class="site-filter">Everything IRIS knows lives in five PostgreSQL tables. The crawler fills one, the indexer
+          builds the other four, and every search reads them.</p>
+      </div>
+    </section>
+
+    {% if error == "offline" %}
+      <div class="no-results">
+        <span class="empty-index" aria-hidden="true">0</span>
+        <div>
+          <p class="eyebrow">DATABASE OFFLINE</p>
+          <h2>The database is not reachable</h2>
+          <p>Please try again later.</p>
+        </div>
+      </div>
+    {% else %}
+      <section class="explain-block">
+        <h2>1. The path of one page</h2>
+        <ol class="data-flow" aria-label="From a web page to a search result">
+          <li><b>Web page</b><span>HTML on one of the {{ site_labels|length }} sites</span></li>
+          <li><b>Crawler</b><span>keeps the clean text, title and emphasized words</span></li>
+          <li class="store"><b>pages</b><span>one row per page</span></li>
+          <li><b>Indexer</b><span>lower-case, stop words out, stemming</span></li>
+          <li class="store"><b>terms · postings · page_norms</b><span>the inverted index</span></li>
+          <li><b>Search</b><span>reads only the postings of the query words</span></li>
+        </ol>
+      </section>
+
+      <section class="explain-block">
+        <h2>2. The five tables</h2>
+        <div class="table-cards">
+          {% for t in tables %}
+          <article class="table-card">
+            <header><code>{{ t.name }}</code><span>{{ "{:,}".format(t.rows) }} rows{% if t.estimated %} (about){% endif %} · filled by the {{ t.owner|lower }}</span></header>
+            <p>{{ t.purpose }}</p>
+            <p class="table-columns">{% for name, kind in t.columns %}<span class="term-chip" title="{{ kind }}">{{ name }}</span>{% endfor %}</p>
+          </article>
+          {% endfor %}
+        </div>
+      </section>
+
+      <section class="explain-block">
+        <h2>3. One real page, table by table</h2>
+        <form class="db-pick" action="{{ url_for('database_page') }}" method="get">
+          <label for="page-id">Show another page by its id</label>
+          <input id="page-id" name="id" type="number" min="1" value="{{ example.page.id if example else '' }}">
+          <button type="submit">Show</button>
+        </form>
+        {% if error == "notfound" or not example %}
+          <p class="explain-warning">There is no page with this id.</p>
+        {% else %}
+          {% set pg = example.page %}
+          <h3><code>pages</code> – the row the crawler wrote</h3>
+          <table class="explain-table formula db-row">
+            <tr><td>id</td><td><b>{{ pg.id }}</b></td></tr>
+            <tr><td>url</td><td><a href="{{ pg.url }}">{{ pg.url }}</a></td></tr>
+            <tr><td>site</td><td>{{ site_labels.get(pg.site, pg.site) }}</td></tr>
+            <tr><td>title</td><td>{{ pg.title }}</td></tr>
+            <tr><td>language · word_count</td><td>{{ pg.language }} · {{ "{:,}".format(pg.word_count or 0) }} words</td></tr>
+            <tr><td>content_hash (SHA-1, finds copies)</td><td><code>{{ pg.content_hash }}</code></td></tr>
+            <tr><td>crawled_at · updated_at</td><td>{{ pg.crawled_at.strftime("%d %b %Y %H:%M") if pg.crawled_at }} · {{ pg.updated_at.strftime("%d %b %Y %H:%M") if pg.updated_at else "–" }}</td></tr>
+            <tr><td>text (first {{ pg.text_preview|length }} of {{ "{:,}".format(pg.text_length) }} characters)</td><td class="db-text">{{ pg.text_preview }}…</td></tr>
+            <tr><td>emphasis (bold, italic, underline, sub-headings)</td><td class="db-text">{{ pg.emphasis_preview or "not filled yet" }}</td></tr>
+          </table>
+
+          <h3><code>terms</code> + <code>postings</code> – its {{ example.terms|length }} most frequent words of {{ "{:,}".format(example.distinct_terms) }}</h3>
+          <div class="table-wrap">
+            <table class="explain-table">
+              <thead>
+                <tr><th>Term</th><th>terms.id</th><th>df (pages with it)</th><th>tf in this page</th><th>emph</th>
+                    <th>idf = ln(N / df)</th><th>weight = tf × idf</th></tr>
+              </thead>
+              <tbody>
+                {% for row in example.terms %}
+                <tr><td><b>{{ row.term }}</b></td><td>{{ row.term_id }}</td><td>{{ "{:,}".format(row.df) }}</td><td>{{ row.tf }}</td>
+                    <td>{{ row.emph }}</td><td>{{ "%.4f"|format(row.idf) }}</td><td>{{ "%.4f"|format(row.weight) }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <p>N = {{ "{:,}".format(example.n_pages) }} pages. A search for a word reads its rows in <code>postings</code>
+            through an index on <code>term_id</code>, so it never scans the text of the pages.</p>
+
+          <h3><code>page_norms</code> – the length of its vector</h3>
+          <table class="explain-table formula">
+            <tr><td>|d| = √(sum of weight² over all {{ "{:,}".format(example.distinct_terms) }} terms of the page)</td>
+                <td><b>{{ "%.4f"|format(example.norm) if example.norm is not none else "–" }}</b></td></tr>
+          </table>
+          <p>The cosine score divides by this number, so a long page does not win just by repeating words.
+            <a href="{{ url_for('how_it_works') }}">How results are sorted</a>.</p>
+        {% endif %}
+      </section>
+    {% endif %}
+  </main>
+
+  <footer class="site-footer results-footer">
+    <span>IRIS / DATABASE</span>
+    {% include "_nav.html" %}
+    <span>POSTGRESQL</span>
+  </footer>
+  <script src="{{ url_for('static', filename='iris.js') }}"></script>
+</body>
+</html>

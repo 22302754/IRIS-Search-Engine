@@ -132,3 +132,24 @@ def test_read_the_docs_content_inside_nav_named_wrapper_is_kept():
     assert result["text"].startswith("Scrapy at a glance")
     for junk in ("Sidebar menu", "Top menu", "Breadcrumbs", "Previous Next"):
         assert junk not in result["text"]
+
+
+# ------------------------------------------------------------------ emphasized words (December 2026)
+def test_emphasis_keeps_bold_italic_underline_and_subheadings_of_the_main_text():
+    from crawler.cleaner import extract_page
+
+    html = ("<html><body><nav><b>Home menu</b></nav><main><h1>Title</h1><h2>Inverted index</h2><p>"
+            + "plain words " * 20 + "<strong>posting</strong> <em>list</em> <u>term</u> <i>dictionary</i> "
+            "<b>nested <i>once</i></b></p><h3>Tokenization</h3></main>"
+            "<footer><strong>Copyright</strong></footer></body></html>")
+    page = extract_page(html, "https://x.test/a")
+    lines = page["emphasis"].split("\n")
+    assert lines == ["Inverted index", "posting", "list", "term", "dictionary", "nested once", "Tokenization"]
+    assert "Home menu" not in page["emphasis"] and "Copyright" not in page["emphasis"]
+
+
+def test_page_without_formatting_has_empty_emphasis():
+    from crawler.cleaner import extract_page
+
+    page = extract_page("<html><body><main><p>" + "word " * 40 + "</p></main></body></html>", "https://x.test/b")
+    assert page["emphasis"] == ""

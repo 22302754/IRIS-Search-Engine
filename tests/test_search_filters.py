@@ -28,7 +28,7 @@ def db():
                     "word_count INTEGER, text TEXT, description TEXT)")
         cur.execute("CREATE TEMP TABLE terms (id SERIAL PRIMARY KEY, term TEXT UNIQUE, doc_freq INTEGER)")
         cur.execute("CREATE TEMP TABLE postings (term_id INTEGER, page_id INTEGER, tf INTEGER, "
-                    "PRIMARY KEY (term_id, page_id))")
+                    "emph SMALLINT NOT NULL DEFAULT 0, PRIMARY KEY (term_id, page_id))")
         cur.execute("CREATE TEMP TABLE page_norms (page_id INTEGER PRIMARY KEY, norm DOUBLE PRECISION)")
         for i, site, text in DOCS:
             cur.execute("INSERT INTO pages VALUES (%s, %s, %s, %s, %s, %s, '')",
@@ -98,6 +98,40 @@ def test_title_bonus_lifts_a_page_about_the_query(db):
         assert details["cosine"] == pytest.approx(dict(rank("web", k=None, connection=db))[2])
 
 
+def test_formatting_bonus_adds_points_but_cannot_beat_a_much_better_match(db):
+    from ranker.explain import FORMAT_BONUS, explain
+    from ranker.search import search_page
+
+    cosine = dict(rank("index", k=None, connection=db))
+    assert cosine[2] > cosine[3]                                     # by text alone page 2 is first
+    with db.cursor() as cur:                                         # page 3 writes "index" in bold
+        cur.execute("UPDATE postings SET emph = 1 WHERE page_id = 3 AND term_id = "
+                    "(SELECT id FROM terms WHERE term = 'index')")
+        details = explain(cur, "index", 3)
+    assert details["emph_terms"] == ["index"] and details["format_bonus"] == pytest.approx(FORMAT_BONUS)
+    assert details["score"] == pytest.approx(cosine[3] + FORMAT_BONUS)
+    _, results = search_page(db, "index", per_page=10)
+    scores = {r["id"]: r["score"] for r in results}
+    assert scores[3] == pytest.approx(cosine[3] + FORMAT_BONUS)     # page 3 got the bonus ...
+    assert scores[2] == pytest.approx(cosine[2])
+    assert [r["id"] for r in results] == [2, 3]                     # ... but 0.71 vs 0.18 + 0.05: page 2 stays first
+
+
+def test_formatting_bonus_decides_between_close_pages():
+    from ranker.explain import final_score
+
+    plain, formatted = final_score(0.40, 0, 0), final_score(0.38, 0, 1)   # close text scores
+    assert formatted > plain
+
+
+def test_formatting_bonus_is_smaller_than_the_title_bonus():
+    from ranker.explain import FORMAT_BONUS, TITLE_BONUS, final_score
+
+    assert FORMAT_BONUS < TITLE_BONUS
+    assert final_score(0.5, 1.0, 1.0) == pytest.approx(0.5 + TITLE_BONUS + FORMAT_BONUS)
+    assert final_score(0.5, 0.0, 0.5) == pytest.approx(0.5 + FORMAT_BONUS / 2)
+
+
 def test_title_share_counts_distinct_query_words():
     from collections import Counter
 
@@ -122,10 +156,10 @@ def test_api_site_filter(monkeypatch):
     assert client.get("/search?q=x&site=not-a-site").get_json()["total"] == 2      # unknown site is ignored
 
 
-def test_results_page_shows_site_menu_and_details(monkeypatch):
+def test_results_page_shows_site_filter_from_the_address_and_details(monkeypatch):
     monkeypatch.setitem(app.config, "SEARCH_PROVIDER", lambda query: RECORDS)
     page = app.test_client().get("/results?q=x&site=wikipedia").get_data(as_text=True)
-    assert '<option value="wikipedia" selected>' in page
+    assert "<select" not in page                                  # no site menu on the page (supervisor)
     assert "Only in <b>Wikipedia</b>" in page
     assert "Rank <b>1</b>" in page and "How was this ranked?" in page
 

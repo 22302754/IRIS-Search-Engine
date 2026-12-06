@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS pages (
     etag          TEXT,
     last_modified TEXT,
     crawled_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at    TIMESTAMPTZ
+    updated_at    TIMESTAMPTZ,
+    emphasis      TEXT        NOT NULL DEFAULT ''   -- text the page writes in bold, italic, underline or sub-headings
 );
 
 CREATE INDEX IF NOT EXISTS pages_site_idx         ON pages (site);
@@ -31,11 +32,12 @@ CREATE TABLE IF NOT EXISTS postings (
     term_id INTEGER NOT NULL REFERENCES terms(id) ON DELETE CASCADE,
     page_id INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
     tf      INTEGER NOT NULL,
+    emph    SMALLINT NOT NULL DEFAULT 0,   -- how often the term is in the page's emphasized text
     PRIMARY KEY (term_id, page_id)
 );
 
--- covering index: the ranker reads (page_id, tf) for a term from the index alone
-CREATE INDEX IF NOT EXISTS postings_term_covering_idx ON postings (term_id) INCLUDE (page_id, tf);
+-- covering index: the ranker reads (page_id, tf, emph) for a term from the index alone
+CREATE INDEX IF NOT EXISTS postings_term_cover_emph_idx ON postings (term_id) INCLUDE (page_id, tf, emph);
 CREATE INDEX IF NOT EXISTS postings_page_id_idx ON postings (page_id);
 
 CREATE TABLE IF NOT EXISTS page_norms (

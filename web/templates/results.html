@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>IRIS Results</title>
   <link rel="icon" href="{{ url_for('static', filename='iris-logo.svg') }}" type="image/svg+xml">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=asset_version) }}">
 </head>
 <body class="results-view"{% if query and not search_error %} data-record-query="{{ query }}" data-record-site="{{ site or '' }}" data-record-label="{{ site_labels[site] if site else '' }}" data-record-total="{{ total }}"{% endif %}>
   <header class="site-header results-header">
@@ -111,6 +111,6 @@
     {% include "_nav.html" %}
     <span>{{ total }} RECORDS</span>
   </footer>
-  <script src="{{ url_for('static', filename='iris.js') }}"></script>
+  <script src="{{ url_for('static', filename='iris.js', v=asset_version) }}"></script>
 </body>
 </html>

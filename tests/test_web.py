@@ -139,21 +139,31 @@ def test_special_characters_in_the_query_are_escaped(search_results):
 def test_start_page_is_simple_like_a_web_search_engine():
     page = get_page("/").get_data(as_text=True)
     assert 'action="/results"' in page and "data-history" in page
-    assert "IRIS Search" in page and "Feeling Lucky" in page
+    assert "IRIS Search" in page and "Feeling Lucky" not in page
     assert "<select" not in page and "All sites" not in page          # no site menu
     assert "/how-it-works" in page and "/database" in page and "/history" in page
     assert "Cyprus International University" not in page and "ENGI402" not in page
 
 
-def test_feeling_lucky_opens_the_first_result(search_results):
-    response = get_page("/lucky?q=anything")
-    assert response.status_code == 302 and response.headers["Location"] == "https://example.com/page-1"
+def test_suggestions_while_typing_are_clean_page_titles(monkeypatch):
+    records = [{"id": 1, "title": "Inverted index - Wikipedia", "url": "https://a", "snippet": "", "score": 1},
+               {"id": 2, "title": "5. Data Structures — Python 3 documentation", "url": "https://b", "snippet": "", "score": 1},
+               {"id": 3, "title": "Search engine indexing | Wikipedia", "url": "https://c", "snippet": "", "score": 1}]
+    monkeypatch.setitem(app.config, "SEARCH_PROVIDER", lambda query: records)
+    client = app.test_client()
+    assert client.get("/suggest?q=ind").get_json()["suggestions"] == ["Inverted index", "Search engine indexing"]
+    assert client.get("/suggest?q=inv").get_json()["suggestions"] == ["Inverted index"]
+    assert client.get("/suggest?q=data").get_json()["suggestions"] == ["Data Structures"]
+    assert client.get("/suggest?q=w").get_json()["suggestions"] == []           # fewer than 2 letters
 
 
-def test_feeling_lucky_without_results_shows_the_results_page(monkeypatch):
-    monkeypatch.setitem(app.config, "SEARCH_PROVIDER", lambda query: [])
-    response = get_page("/lucky?q=nothing")
-    assert response.status_code == 302 and "/results?q=nothing" in response.headers["Location"]
+def test_suggestions_rank_titles_that_start_with_the_letters_first():
+    from ranker.suggest import clean_title, rank_suggestions
+
+    assert clean_title("Assoc. Prof. Dr. Tolga YIRTICI | CIU") == "Assoc. Prof. Dr. Tolga YIRTICI"
+    titles = ["Search engine indexing - Wikipedia", "Index - Wikipedia", "Reindexing | Docs", "Indexes on Expressions"]
+    assert rank_suggestions(titles, "index") == ["Index", "Indexes on Expressions", "Search engine indexing", "Reindexing"]
+    assert rank_suggestions(["Inverted index - Wikipedia", "Inverted Index — Wikipedia"], "inv") == ["Inverted index"]
 
 
 def test_how_it_works_page_explains_the_score():

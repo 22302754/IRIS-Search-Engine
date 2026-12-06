@@ -1,8 +1,10 @@
-/* IRIS - small page helpers shared by every page.
+/* IRIS - small page helpers shared by every page (supervisor's requests, December 2026).
    1. Enter in a search box always starts the search.
-   2. Search history (supervisor's request, December 2026), shown under the search box: every search is kept in this browser only
-      (localStorage, newest first, at most 20, no duplicates). Clicking one shows its results again.
-      Nothing is sent to the server, and the page still works when the browser blocks storage. */
+   2. Search history: every search is kept in this browser only (localStorage, newest first, no duplicates).
+      Clicking one shows its results again; /history lists them all. Nothing about it is sent to the server,
+      and the page still works when the browser blocks storage.
+   3. Suggestions while typing, like a web search engine: under the box appear the matching past searches and the
+      closest page titles of the collection (GET /suggest). Arrow keys move, Enter or a click searches, Escape closes. */
 (function () {
   "use strict";
 
@@ -11,7 +13,7 @@
 
   document.querySelectorAll("form.search-form").forEach(function (form) {
     form.addEventListener("keydown", function (event) {
-      if (event.key === "Enter" && !event.isComposing && event.target.tagName !== "BUTTON") {
+      if (event.key === "Enter" && !event.isComposing && event.target.tagName === "INPUT") {
         event.preventDefault();
         var box = form.querySelector("input[name=q]");
         if (box && box.value.trim()) { form.submit(); }
@@ -49,63 +51,124 @@
     return Math.round(hours / 24) + " d ago";
   }
 
-  /* The history opens under the search box, like the suggestions of a web search engine: on focus or click,
-     filtered by what is typed; arrow keys move, Enter opens, Escape closes. */
-  function render() {
+  function resultsLink(query, site) {
+    var params = new URLSearchParams({ q: query });
+    if (site) { params.set("site", site); }
+    return "/results?" + params.toString();
+  }
+
+  function historyMeta(entry) {
+    var bits = [];
+    if (entry.label) { bits.push(entry.label); }
+    if (typeof entry.total === "number") { bits.push(entry.total + (entry.total === 1 ? " result" : " results")); }
+    bits.push(ago(entry.at));
+    return bits.join(" · ");
+  }
+
+  function item(kind, text, href, meta, typed) {
+    var li = document.createElement("li");
+    var a = document.createElement("a");
+    a.href = href;
+    a.className = "history-item " + kind;
+    a.setAttribute("role", "option");
+    var icon = document.createElement("span");
+    icon.className = kind === "suggestion" ? "suggest-icon" : "history-icon";
+    icon.setAttribute("aria-hidden", "true");
+    a.appendChild(icon);
+    var label = document.createElement("span");
+    label.className = "history-q";
+    var lower = text.toLowerCase();
+    var at = -1;
+    if (typed) {                         // prefer the place where a word starts with the typed letters
+      for (var i = lower.indexOf(typed); i !== -1; i = lower.indexOf(typed, i + 1)) {
+        if (i === 0 || /[\s(\/\-]/.test(lower.charAt(i - 1))) { at = i; break; }
+      }
+      if (at === -1) { at = lower.indexOf(typed); }
+    }
+    if (at >= 0) {                       // the typed letters plain, the rest of the suggestion in bold
+      label.appendChild(document.createTextNode(text.slice(0, at)));
+      var plain = document.createElement("span");
+      plain.className = "typed";
+      plain.textContent = text.slice(at, at + typed.length);
+      label.appendChild(plain);
+      label.appendChild(document.createTextNode(text.slice(at + typed.length)));
+    } else {
+      label.textContent = text;
+    }
+    a.appendChild(label);
+    if (meta) {
+      var m = document.createElement("span");
+      m.className = "history-meta";
+      m.textContent = meta;
+      a.appendChild(m);
+    }
+    li.appendChild(a);
+    return li;
+  }
+
+  var suggestCache = {};
+
+  function render(box) {
+    var boxes = box ? [box] : Array.prototype.slice.call(document.querySelectorAll("[data-history]"));
     var list = load();
-    document.querySelectorAll("[data-history]").forEach(function (box) {
+    boxes.forEach(function (box) {
       var form = box.closest("form");
       var input = form ? form.querySelector("input[name=q]") : null;
-      var typed = input && box.classList.contains("open") && input.value.trim() !== input.defaultValue.trim()
-        ? input.value.trim().toLowerCase() : "";
+      var openNow = box.classList.contains("open");
+      var value = input ? input.value.trim() : "";
+      var typed = openNow && input && value && value !== input.defaultValue.trim() ? value.toLowerCase() : "";
       var ul = box.querySelector("ul");
+      var title = box.querySelector(".history-title");
+      var foot = box.querySelector(".history-foot");
       ul.textContent = "";
-      list.filter(function (e) { return !typed || e.q.toLowerCase().indexOf(typed) !== -1; }).forEach(function (entry) {
-        var li = document.createElement("li");
-        var a = document.createElement("a");
-        var params = new URLSearchParams({ q: entry.q });
-        if (entry.site) { params.set("site", entry.site); }
-        a.href = "/results?" + params.toString();
-        a.setAttribute("role", "option");
-        a.className = "history-item";
-        var icon = document.createElement("span");
-        icon.className = "history-icon";
-        icon.setAttribute("aria-hidden", "true");
-        a.appendChild(icon);
-        var text = document.createElement("span");
-        text.className = "history-q";
-        text.textContent = entry.q;
-        a.appendChild(text);
-        var meta = document.createElement("span");
-        meta.className = "history-meta";
-        var bits = [];
-        if (entry.label) { bits.push(entry.label); }
-        if (typeof entry.total === "number") { bits.push(entry.total + (entry.total === 1 ? " result" : " results")); }
-        bits.push(ago(entry.at));
-        meta.textContent = bits.join(" · ");
-        a.appendChild(meta);
-        li.appendChild(a);
-        ul.appendChild(li);
+
+      var shown = {};
+      var past = list.filter(function (e) { return !typed || e.q.toLowerCase().indexOf(typed) !== -1; })
+                     .slice(0, typed ? 3 : 8);
+      past.forEach(function (entry) {
+        shown[entry.q.toLowerCase()] = true;
+        ul.appendChild(item("history", entry.q, resultsLink(entry.q, entry.site), typed ? "" : historyMeta(entry), typed));
       });
-      box.hidden = !box.classList.contains("open") || ul.children.length === 0;
+      var suggestions = typed ? (suggestCache[typed] || []) : [];
+      suggestions.forEach(function (text) {
+        if (shown[text.toLowerCase()]) { return; }
+        shown[text.toLowerCase()] = true;
+        ul.appendChild(item("suggestion", text, resultsLink(text, ""), "", typed));
+      });
+
+      if (title) { title.hidden = !!typed; }
+      if (foot) { foot.hidden = !!typed; }
+      box.hidden = !openNow || ul.children.length === 0;
     });
+  }
+
+  function fetchSuggestions(box, typed) {
+    if (typed.length < 2 || suggestCache[typed] || !window.fetch) { render(box); return; }
+    fetch("/suggest?q=" + encodeURIComponent(typed))
+      .then(function (response) { return response.ok ? response.json() : { suggestions: [] }; })
+      .then(function (data) { suggestCache[typed] = data.suggestions || []; render(box); })
+      .catch(function () { suggestCache[typed] = []; });
   }
 
   document.querySelectorAll("[data-history]").forEach(function (box) {
     var form = box.closest("form");
     var input = form ? form.querySelector("input[name=q]") : null;
     if (!input) { return; }
-    function open() { box.classList.add("open"); render(); }
+    var timer = null;
+    function open() { box.classList.add("open"); render(box); }
     function close() { box.classList.remove("open"); box.hidden = true; }
     input.addEventListener("focus", open);
     input.addEventListener("click", open);
-    input.addEventListener("input", open);
+    input.addEventListener("input", function () {
+      open();
+      clearTimeout(timer);
+      var typed = input.value.trim().toLowerCase();
+      timer = setTimeout(function () { fetchSuggestions(box, typed); }, 150);   // not on every key
+    });
     input.addEventListener("keydown", function (event) {
-      var items = Array.prototype.slice.call(box.querySelectorAll("a.history-item"));
-      var index = items.indexOf(document.activeElement);
-      if (event.key === "ArrowDown" && items.length) { event.preventDefault(); open(); (items[0] || input).focus(); }
+      var items = box.querySelectorAll("a.history-item");
+      if (event.key === "ArrowDown" && items.length && !box.hidden) { event.preventDefault(); items[0].focus(); }
       if (event.key === "Escape") { close(); }
-      void index;
     });
     box.addEventListener("keydown", function (event) {
       var items = Array.prototype.slice.call(box.querySelectorAll("a.history-item"));

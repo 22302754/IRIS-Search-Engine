@@ -625,3 +625,11 @@ a.page-link:hover { border-color: var(--navy); background: var(--teal-pale); }
 .history-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 18px 0; }
 .history-foot a { color: var(--teal); font-size: 12px; font-weight: 650; }
 .history-foot .history-clear, .search-control .history-foot .history-clear, .results-header .search-control .history-foot .history-clear { margin: 0; }
+
+/* suggestions while typing */
+.suggest-icon { position: relative; width: 11px; height: 11px; flex: none; align-self: center; border: 2px solid #9aa5ac; border-radius: 50%; }
+.suggest-icon::after { position: absolute; right: -5px; bottom: -4px; width: 5px; height: 2px; background: #9aa5ac; content: ""; transform: rotate(45deg); }
+.history-item .history-q { font-weight: 700; }
+.history-item .typed { font-weight: 400; }
+.history-item.history .history-q { color: #5d3fa3; }
+.history-title[hidden], .history-foot[hidden] { display: none; }

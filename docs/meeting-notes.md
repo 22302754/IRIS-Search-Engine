@@ -7,6 +7,7 @@ when it is written here.
 
 | Week | Decision | Why |
 | --- | --- | --- |
+| 6 | Week 6 used for the supervisor's requests (start page, history, suggestions, database page, formatting bonus, pictures) instead of the planned BM25 / dark-mode features | Asked at the supervisor meeting; pictures are the last part |
 | 5 | Weekly crawl runs twice a week (Monday and Thursday) | The free Supabase project paused on 23 Nov, 7 days after the last run |
 | 5 | The 8-week plan becomes 6 weeks: week 5 (23–29 Nov) finishes the system and the report; week 6 (30 Nov – 6 Dec) adds new features and a new design, then the final presentation and submission | Project paused 2–20 Nov for the midterm examinations |
 | 4 | Seven IR-textbook pages that held only navigation text were deleted from the database | The Stanford server refused all connections, so the crawler could not refresh them |

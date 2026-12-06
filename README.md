@@ -51,8 +51,8 @@ ranked by TF-IDF and cosine similarity.
 | `GET /search` JSON API – all 20 benchmark queries under 1 s | Hani | ✅ |
 | Search page and results page – paging, snippets with the query words in bold | Elpi | ✅ |
 | Site filter, all-words matching, ranking details per result and `/explain` page | Team | ✅ |
-| Supervisor's changes (Dec): simple start page, search history, suggestions while typing, `/how-it-works` and `/database` pages, formatting bonus | Team | ✅ ([details](docs/supervisor-changes.md)) |
-| Tests on every pull request (GitHub Actions) | Elpi | ✅ 136 tests ([testing](docs/report/testing-section.md)) |
+| Supervisor's changes (Dec): simple start page, search history, suggestions while typing, pictures in the results, `/how-it-works` and `/database` pages, formatting bonus | Team | ✅ ([details](docs/supervisor-changes.md)) |
+| Tests on every pull request (GitHub Actions) | Elpi | ✅ 143 tests ([testing](docs/report/testing-section.md)) |
 | Public website (Render) – 20 of 20 test queries under 1 s, median 189 ms | Mohammed | ✅ [iris-search-re83.onrender.com](https://iris-search-re83.onrender.com) |
 
 ## Roadmap
@@ -110,7 +110,7 @@ DATABASE_URL=postgresql://...
 | `python3 -m flask --app web.app run --port 8000` | Run the search engine at `http://localhost:8000` |
 | `python3 run_pipeline.py` | robots.txt check → crawl → crawl report → index (`--only ir-book` for one site) |
 | `python3 -m indexer.build` | Update the index for new or changed pages (`--full` rebuilds everything) |
-| `python3 -m crawler.refresh_emphasis` | One time: download the crawled pages again to fill their bold / italic / underline words |
+| `python3 -m crawler.refresh_emphasis` | One time: download the crawled pages again to fill their bold / italic / underline words and pictures |
 | `python3 -m ranker.check_queries` | Check that each of the 20 test queries has a relevant page |
 | `python3 -m ranker.judging_sheet` | Top 10 of each test query → `docs/judging-sheet.csv` for Precision@10 (`--score` to compute it) |
 | `python3 -m infra.backup_db` | Back up the database to `backups/<date>/` |

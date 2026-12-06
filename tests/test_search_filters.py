@@ -25,7 +25,7 @@ def db():
     term_frequencies, document_frequencies, norms = _prepare_index([(i, text) for i, _, text in DOCS])
     with conn.cursor() as cur:   # TEMP tables hide any real tables and disappear with the connection
         cur.execute("CREATE TEMP TABLE pages (id INTEGER PRIMARY KEY, url TEXT, title TEXT, site TEXT, "
-                    "word_count INTEGER, text TEXT, description TEXT)")
+                    "word_count INTEGER, text TEXT, description TEXT, image_url TEXT)")
         cur.execute("CREATE TEMP TABLE terms (id SERIAL PRIMARY KEY, term TEXT UNIQUE, doc_freq INTEGER)")
         cur.execute("CREATE TEMP TABLE postings (term_id INTEGER, page_id INTEGER, tf INTEGER, "
                     "emph SMALLINT NOT NULL DEFAULT 0, PRIMARY KEY (term_id, page_id))")

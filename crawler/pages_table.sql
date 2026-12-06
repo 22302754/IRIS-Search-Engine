@@ -19,9 +19,11 @@ CREATE TABLE IF NOT EXISTS pages (
     last_modified TEXT,
     crawled_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at    TIMESTAMPTZ,
-    emphasis      TEXT        NOT NULL DEFAULT ''   -- bold, italic, underlined and sub-heading text
+    emphasis      TEXT        NOT NULL DEFAULT '',  -- bold, italic, underlined and sub-heading text
+    image_url     TEXT                               -- picture shown next to the result (NULL: not checked yet, '': none)
 );
 
 CREATE INDEX IF NOT EXISTS pages_site_idx         ON pages (site);
 CREATE INDEX IF NOT EXISTS pages_content_hash_idx ON pages (content_hash);
 CREATE INDEX IF NOT EXISTS pages_updated_at_idx   ON pages (updated_at);
+CREATE INDEX IF NOT EXISTS pages_image_url_idx    ON pages (image_url);

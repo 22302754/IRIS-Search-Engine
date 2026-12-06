@@ -1,12 +1,12 @@
 """
-IRIS - fill pages.emphasis for the pages already in the collection (one-time, December 2026).
+IRIS - fill pages.emphasis and pages.image_url for the pages already in the collection (one-time, December 2026).
 
-The crawler now keeps the words a page writes in bold, italic, underline or sub-headings (pages.emphasis),
-and the ranker gives a small bonus to a query word found there. New and changed pages get it during the
-normal crawl, but an unchanged page is never written again, so its emphasis would stay empty.
-This tool downloads those pages once more, politely, and stores only their emphasized text:
+The crawler now keeps the words a page writes in bold, italic, underline or sub-headings (pages.emphasis; the
+ranker gives a small bonus to a query word found there) and the picture shown next to a result (pages.image_url).
+New and changed pages get both during the normal crawl, but an unchanged page is never written again.
+This tool downloads those pages once more, politely, and stores only these two fields:
 
-    python -m crawler.refresh_emphasis               # pages whose emphasis is still empty
+    python -m crawler.refresh_emphasis               # pages with no emphasis yet or whose picture was never checked
     python -m crawler.refresh_emphasis --only ciu    # one site
     python -m crawler.refresh_emphasis --limit 20    # quick test
     python -m indexer.build                          # then: the changed pages are re-indexed
@@ -32,7 +32,7 @@ def pages_to_refresh(conn, only=None, limit=None, everything=False):
     sql = "SELECT id, url FROM pages"
     where, params = [], []
     if not everything:
-        where.append("emphasis = ''")
+        where.append("(emphasis = '' OR image_url IS NULL)")
     if only:
         where.append("site = ANY(%s)")
         params.append(list(only))
@@ -86,10 +86,9 @@ class EmphasisSpider(scrapy.Spider):
         if page is None:
             self.failed += 1
             return
-        if not page["emphasis"]:
+        if not page["emphasis"] and not page["image_url"]:
             self.empty += 1
-            return
-        self.pending.append((page["emphasis"], page_id))
+        self.pending.append((page["emphasis"], page["image_url"] or "", page_id))
         if len(self.pending) >= BATCH:
             self.flush()
 
@@ -100,24 +99,28 @@ class EmphasisSpider(scrapy.Spider):
         if not self.pending:
             return
         with self.conn.cursor() as cur:
-            # updated_at moves forward, so the next incremental index build re-indexes these pages
-            cur.executemany("UPDATE pages SET emphasis = %s, updated_at = now() WHERE id = %s", self.pending)
+            # updated_at moves forward only when the emphasized words changed, so the next incremental index
+            # build re-indexes exactly those pages; image_url '' means "checked, no picture"
+            cur.executemany("UPDATE pages SET updated_at = CASE WHEN emphasis IS DISTINCT FROM %s AND %s <> '' "
+                            "THEN now() ELSE updated_at END, "
+                            "emphasis = CASE WHEN %s <> '' THEN %s ELSE emphasis END, image_url = %s WHERE id = %s",
+                            [(e, e, e, e, img, pid) for e, img, pid in self.pending])
         self.conn.commit()
         self.updated += len(self.pending)
-        self.logger.info("emphasis saved for %d pages", self.updated)
+        self.logger.info("emphasis and picture saved for %d pages", self.updated)
         self.pending = []
 
     def closed(self, reason):
         self.flush()
-        self.logger.info("Done: %d pages updated, %d without emphasized words, %d failed or too thin.",
+        self.logger.info("Done: %d pages updated, %d without emphasized words or picture, %d failed or too thin.",
                          self.updated, self.empty, self.failed)
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Fill pages.emphasis for pages already crawled.")
+    ap = argparse.ArgumentParser(description="Fill pages.emphasis and pages.image_url for pages already crawled.")
     ap.add_argument("--only", default="", help="comma-separated site names, e.g. ciu,mdn")
     ap.add_argument("--limit", type=int, default=None, help="at most this many pages (for a quick test)")
-    ap.add_argument("--all", action="store_true", help="also pages that already have emphasis")
+    ap.add_argument("--all", action="store_true", help="also pages that already have emphasis and a checked picture")
     args = ap.parse_args(argv)
 
     url = database_url()

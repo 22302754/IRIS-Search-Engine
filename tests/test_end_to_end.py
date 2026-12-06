@@ -137,3 +137,23 @@ def test_emphasized_words_reach_the_index_the_ranking_and_the_database_page(e2e_
     assert client.get("/database?id=99999").status_code == 404
     how = client.get("/how-it-works").get_data(as_text=True)
     assert "Index terms" in how                                              # live numbers of the collection
+
+
+def test_result_pictures_skip_logos_shared_by_many_pages(e2e_database):
+    import psycopg2
+
+    from indexer.build import build_index
+
+    with psycopg2.connect(e2e_database) as conn, conn.cursor() as cur:
+        cur.execute("UPDATE pages SET image_url = 'https://e2e.test/crawler.jpg' WHERE url = 'https://e2e.test/crawler'")
+        for i in range(6):                                  # a logo used by six pages
+            text = f"Logo page {i} about the inverted football index."
+            cur.execute("INSERT INTO pages (url, site, title, text, word_count, content_hash, image_url) "
+                        "VALUES (%s, 'wikipedia', %s, %s, 7, md5(%s), 'https://e2e.test/logo.png')",
+                        (f"https://e2e.test/logo-{i}", f"Logo page {i}", text, text))
+    build_index(e2e_database, force_full=True)
+    client = web_app.app.test_client()
+    assert client.get("/search?q=web+crawler").get_json()["results"][0]["image"] == "https://e2e.test/crawler.jpg"
+    assert all(r["image"] is None for r in client.get("/search?q=football").get_json()["results"])
+    page = client.get(f"/database?id=1").get_data(as_text=True)
+    assert "image_url" in page

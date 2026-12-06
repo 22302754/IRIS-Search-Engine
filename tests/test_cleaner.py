@@ -153,3 +153,29 @@ def test_page_without_formatting_has_empty_emphasis():
 
     page = extract_page("<html><body><main><p>" + "word " * 40 + "</p></main></body></html>", "https://x.test/b")
     assert page["emphasis"] == ""
+
+
+# ------------------------------------------------------------------ picture next to a result (December 2026)
+WORDS = "<p>" + "plain words " * 20 + "</p>"
+
+
+def test_picture_is_the_share_image_made_absolute():
+    from crawler.cleaner import extract_page
+
+    html = '<html><head><meta property="og:image" content="/img/lead.jpg"></head><body><main>' + WORDS + "</main></body></html>"
+    assert extract_page(html, "https://x.test/a/b")["image_url"] == "https://x.test/img/lead.jpg"
+
+
+def test_picture_falls_back_to_the_first_real_image_of_the_text():
+    from crawler.cleaner import extract_page
+
+    html = ('<html><body><header><img src="/header.jpg"></header><main><img src="site-logo.png">'
+            '<img src="tiny.jpg" width="16" height="16"><img src="data:image/png;base64,AAA"><img src="icon.svg">'
+            + WORDS + '<img src="../../media/cover.jpg" alt="Book cover"></main></body></html>')
+    assert extract_page(html, "https://books.test/catalogue/x/index.html")["image_url"] == "https://books.test/media/cover.jpg"
+
+
+def test_page_without_pictures_has_an_empty_image_url():
+    from crawler.cleaner import extract_page
+
+    assert extract_page("<html><body><main>" + WORDS + "</main></body></html>", "https://x.test/")["image_url"] == ""

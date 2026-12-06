@@ -140,7 +140,7 @@ def _run_search(connection, query, page, site=""):
             snippet = "… " + snippet
         page_results.append((r["id"], r["score"]))
         pages[r["id"]] = {"id": r["id"], "title": r["title"], "url": r["url"], "snippet": snippet,
-                          "site": r["site"], "matched_terms": r["matched_terms"]}
+                          "site": r["site"], "matched_terms": r["matched_terms"], "image": r.get("image_url")}
     return total, page, total_pages, page_results, pages
 
 

@@ -85,6 +85,7 @@
             <tr><td>content_hash (SHA-1, finds copies)</td><td><code>{{ pg.content_hash }}</code></td></tr>
             <tr><td>crawled_at · updated_at</td><td>{{ pg.crawled_at.strftime("%d %b %Y %H:%M") if pg.crawled_at }} · {{ pg.updated_at.strftime("%d %b %Y %H:%M") if pg.updated_at else "–" }}</td></tr>
             <tr><td>text (first {{ pg.text_preview|length }} of {{ "{:,}".format(pg.text_length) }} characters)</td><td class="db-text">{{ pg.text_preview }}…</td></tr>
+            <tr><td>image_url (picture next to the result)</td><td>{% if pg.image_url %}<a href="{{ pg.image_url }}">{{ pg.image_url }}</a>{% elif pg.image_url is none %}not checked yet{% else %}no picture{% endif %}</td></tr>
             <tr><td>emphasis (bold, italic, underline, sub-headings)</td><td class="db-text">{{ pg.emphasis_preview or "not filled yet" }}</td></tr>
           </table>
 

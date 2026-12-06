@@ -1,6 +1,6 @@
 # Supervisor's changes (December 2026)
 
-Asked at the supervisor meeting after week 6. Images in the results are postponed.
+Asked at the supervisor meeting after week 6.
 
 | # | Request | What we built | Where |
 | --- | --- | --- | --- |
@@ -12,6 +12,8 @@ Asked at the supervisor meeting after week 6. Images in the results are postpone
 | 5 | The score of each result | Shown on every result, explained part by part on `/explain`. | `results.html`, `explain.html` |
 | 6 | Extra points for the title and for bold, italic, underline | Title bonus 0.1 (already there) + **formatting bonus 0.05** × share of the query words that the page writes in bold, italic, underline or a sub-heading. | crawler → `pages.emphasis`, indexer → `postings.emph`, ranker → `ranker/explain.py` |
 
+| 7 | Pictures in the results | Next to a result, a small picture of the page: its share image (`og:image`), else the first real picture of its text. Logos, icons and tiny images are skipped, a picture used by more than 5 pages is treated as a logo, and a picture the other site refuses to show simply disappears. Only the address is stored (`pages.image_url`). | `crawler/cleaner.py`, `ranker/search.py`, `results.html` |
+
 ## Score
 
 score = cosine similarity + 0.1 × (query words in the title) + 0.05 × (query words emphasized in the page)
@@ -19,9 +21,9 @@ score = cosine similarity + 0.1 × (query words in the title) + 0.05 × (query w
 The formatting bonus is half the title bonus, so it decides between pages with close text scores but cannot lift a
 page with a weak text match above a clearly better one (test: `test_formatting_bonus_adds_points_but_cannot_beat_a_much_better_match`).
 
-## Filling the emphasized words of the existing pages (one time)
+## Filling the emphasized words and pictures of the existing pages (one time)
 
-New and changed pages get their emphasized words during the normal crawl. For the 4,702 pages already in the
+New and changed pages get their emphasized words and picture during the normal crawl. For the 4,702 pages already in the
 database, run once (about 20 minutes, same politeness as the crawler):
 
     python3 -m crawler.refresh_emphasis

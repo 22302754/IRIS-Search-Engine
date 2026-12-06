@@ -18,10 +18,10 @@ ROOT = HERE.parent
 # Columns the crawler can fill. Only the ones that exist in the table are written,
 # so the pipeline also works with the minimal contract table pages(id, url, title, text, crawled_at).
 PAGE_COLUMNS = ["url", "site", "title", "description", "language", "text", "word_count",
-                "content_hash", "etag", "last_modified", "crawled_at", "updated_at"]
+                "content_hash", "etag", "last_modified", "crawled_at", "updated_at", "emphasis"]
 # Columns rewritten when a page changed (url, site and crawled_at stay as they were)
 UPDATE_COLUMNS = ["title", "description", "language", "text", "word_count",
-                  "content_hash", "etag", "last_modified", "updated_at"]
+                  "content_hash", "etag", "last_modified", "updated_at", "emphasis"]
 
 CREATE_PAGES_SQL = (HERE / "pages_table.sql").read_text(encoding="utf-8")
 
@@ -31,14 +31,15 @@ ALTER TABLE pages ADD COLUMN IF NOT EXISTS etag          TEXT;
 ALTER TABLE pages ADD COLUMN IF NOT EXISTS last_modified TEXT;
 ALTER TABLE pages ADD COLUMN IF NOT EXISTS updated_at    TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS pages_updated_at_idx ON pages (updated_at);
+ALTER TABLE pages ADD COLUMN IF NOT EXISTS emphasis      TEXT NOT NULL DEFAULT '';
 """
 
 
-WEEK3_COLUMNS = {"etag", "last_modified", "updated_at"}
+WEEK3_COLUMNS = {"etag", "last_modified", "updated_at", "emphasis"}
 
 
 def ensure_pages_table(cur):
-    """Create the pages table if needed, and add the week 3 columns to an older table.
+    """Create the pages table if needed, and add the later columns (week 3, emphasis) to an older table.
 
     The ALTER statements need an exclusive lock on `pages`, so they run only when a column is really
     missing, and they give up after 10 s instead of waiting behind another session's open transaction."""

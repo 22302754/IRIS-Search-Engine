@@ -4,7 +4,7 @@ import re
 from time import perf_counter
 
 from dotenv import load_dotenv
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, redirect, render_template, request, url_for
 from markupsafe import Markup, escape
 
 load_dotenv()
@@ -13,6 +13,11 @@ try:  # loading NLTK takes about a second: do it when the server starts, not on 
     import ranker.rank  # noqa: F401
 except ImportError:
     pass
+
+try:  # the start page explains both bonuses
+    from ranker.explain import FORMAT_BONUS, TITLE_BONUS
+except ImportError:
+    TITLE_BONUS, FORMAT_BONUS = 0.1, 0.05
 
 app = Flask(__name__)
 app.jinja_env.filters["highlight"] = lambda value, query: highlight(value, query)
@@ -205,9 +210,86 @@ def execute_search(query, page=1, site=""):
     }
 
 
+_NUMBERS_CACHE = {"at": None, "value": None}
+NUMBERS_SECONDS = 600            # the collection changes twice a week; ten minutes old is fresh enough
+NUMBERS_RETRY_SECONDS = 60       # after a failure, the start page does not wait for the database again at once
+
+
+def collection_numbers():
+    """Live size of the collection for the start page, cached; None when the database is not reachable."""
+    if app.config.get("SEARCH_PROVIDER") is not None:          # tests without a database
+        return None
+    if _NUMBERS_CACHE["at"] is not None:
+        age = perf_counter() - _NUMBERS_CACHE["at"]
+        if age < (NUMBERS_SECONDS if _NUMBERS_CACHE["value"] is not None else NUMBERS_RETRY_SECONDS):
+            return _NUMBERS_CACHE["value"]
+    from web.database_view import collection_numbers as read_numbers
+
+    def work(connection):
+        with connection.cursor() as cursor:
+            return read_numbers(cursor)
+    try:
+        value = _with_connection(work)
+    except SearchBackendUnavailable:
+        value = None
+    _NUMBERS_CACHE.update(at=perf_counter(), value=value)
+    return value
+
+
 @app.route("/")
 def home():
-    return render_template("search.html", sites=SITE_LABELS, site="")
+    """Start page, simple like a web search engine: the logo, one search box (with your recent searches) and two
+    buttons. A search goes straight to /results."""
+    return render_template("start.html")
+
+
+@app.route("/lucky")
+def lucky():
+    """I'm Feeling Lucky: open the first result directly (the results page when there is none)."""
+    query = request.args.get("q", "").strip()
+    if not query:
+        return redirect(url_for("home"))
+    try:
+        payload = execute_search(query, 1)
+    except SearchBackendUnavailable:
+        payload = {"results": []}
+    if payload["results"] and payload["results"][0].get("url"):
+        return redirect(payload["results"][0]["url"])
+    return redirect(url_for("results", q=query))
+
+
+@app.route("/how-it-works")
+def how_it_works():
+    """How results are sorted: crawl -> index -> rank, the score formula and the size of the collection."""
+    return render_template("how_it_works.html", numbers=collection_numbers(), site_count=len(SITE_LABELS),
+                           title_bonus=TITLE_BONUS, format_bonus=FORMAT_BONUS)
+
+
+@app.route("/database")
+def database_page():
+    """How IRIS stores its information: the tables, and every row that belongs to one real page."""
+    from web.database_view import default_example_id, page_example, table_overview
+
+    page_id = request.args.get("id", type=int)
+
+    def work(connection):
+        with connection.cursor() as cursor:
+            chosen = page_id if page_id is not None else default_example_id(cursor)
+            example = page_example(cursor, chosen) if chosen is not None else None
+            return table_overview(cursor), example
+
+    if app.config.get("SEARCH_PROVIDER") is not None:
+        return render_template("database.html", tables=None, example=None, error="offline",
+                               site_labels=SITE_LABELS), 503
+    try:
+        tables, example = _with_connection(work)
+    except SearchBackendUnavailable:
+        return render_template("database.html", tables=None, example=None, error="offline",
+                               site_labels=SITE_LABELS), 503
+    if page_id is not None and example is None:
+        return render_template("database.html", tables=tables, example=None, error="notfound",
+                               site_labels=SITE_LABELS), 404
+    return render_template("database.html", tables=tables, example=example, error=None, site_labels=SITE_LABELS)
 
 
 @app.route("/results")

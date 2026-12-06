@@ -12,9 +12,14 @@ Title bonus: a page whose TITLE contains the query words is usually about them (
 the manual page of a function), while a long page may mention them once in a list of references. So the search
 page adds TITLE_BONUS x (share of the query words found in the title) to the cosine score and sorts again.
 
+Formatting bonus (supervisor's request, December 2026): a page that writes a query word in bold, italic,
+underline or a sub-heading marks it as important. The crawler keeps that text (pages.emphasis), the indexer counts
+each term in it (postings.emph), and the search page adds FORMAT_BONUS x (share of the query words that the page
+emphasizes). It is smaller than the title bonus, so formatting alone cannot beat a clearly better text match.
+
 explain() repeats the TF-IDF / cosine calculation of rank() for one page, word by word, so the numbers
 can be shown and checked:  cosine = sum(w_q * w_d) / (|q| * |d|),  w = tf * ln(N / df),
-score = cosine + title bonus.
+score = cosine + title bonus + formatting bonus.
 """
 import math
 from collections import Counter
@@ -23,6 +28,12 @@ from preprocessing.preprocess import preprocess
 
 
 TITLE_BONUS = 0.1
+FORMAT_BONUS = 0.05
+
+
+def final_score(cosine, title_part, format_part):
+    """The score the search page sorts by: cosine + title bonus + formatting bonus (shares are 0..1)."""
+    return cosine + TITLE_BONUS * title_part + FORMAT_BONUS * format_part
 
 
 def title_share(terms, title):
@@ -96,6 +107,19 @@ def matched_terms(cursor, query, page_ids):
     return found
 
 
+def emphasized_terms(cursor, query, page_id):
+    """{term: times in the page's bold / italic / underlined / sub-heading text} for the query words."""
+    terms = query_terms(query)
+    if not terms:
+        return {}
+    cursor.execute(
+        "SELECT t.term, p.emph FROM postings AS p JOIN terms AS t ON t.id = p.term_id "
+        "WHERE t.term = ANY(%s) AND p.page_id = %s AND p.emph > 0",
+        (list(terms), page_id),
+    )
+    return dict(cursor.fetchall())
+
+
 def explain(cursor, query, page_id):
     """Every number behind the score of one page for one query (None if the page does not exist)."""
     cursor.execute("SELECT id, title, url, site, word_count FROM pages WHERE id = %s", (page_id,))
@@ -105,6 +129,7 @@ def explain(cursor, query, page_id):
     terms = query_terms(query)
     stats, n_pages = term_stats(cursor, terms)
     tf_in_page = matched_terms(cursor, query, [page_id]).get(page_id, {})
+    emph_in_page = emphasized_terms(cursor, query, page_id)
     cursor.execute("SELECT norm FROM page_norms WHERE page_id = %s", (page_id,))
     row = cursor.fetchone()
     page_norm = row[0] if row else 0.0
@@ -113,14 +138,14 @@ def explain(cursor, query, page_id):
     for term, query_tf in terms.items():
         if term not in stats:
             rows.append({"term": term, "in_index": False, "df": 0, "idf": 0.0, "query_tf": query_tf,
-                         "query_weight": 0.0, "page_tf": 0, "page_weight": 0.0, "product": 0.0})
+                         "query_weight": 0.0, "page_tf": 0, "page_weight": 0.0, "product": 0.0, "emph": 0})
             continue
         df = stats[term][1]
         idf = math.log(n_pages / df) if df else 0.0
         page_tf = tf_in_page.get(term, 0)
         rows.append({"term": term, "in_index": True, "df": df, "idf": idf, "query_tf": query_tf,
                      "query_weight": query_tf * idf, "page_tf": page_tf, "page_weight": page_tf * idf,
-                     "product": query_tf * idf * page_tf * idf})
+                     "product": query_tf * idf * page_tf * idf, "emph": emph_in_page.get(term, 0)})
 
     dot = sum(r["product"] for r in rows)
     query_norm = math.sqrt(sum(r["query_weight"] ** 2 for r in rows))
@@ -128,10 +153,14 @@ def explain(cursor, query, page_id):
     title = page[1] or page[2]
     share = title_share(terms, page[1])
     title_terms = sorted(set(terms) & set(preprocess(page[1] or "")))
+    emph_terms = sorted(r["term"] for r in rows if r["emph"] > 0)
+    format_share = len(emph_terms) / len(terms) if terms else 0.0
     return {
         "page": {"id": page[0], "title": title, "url": page[2], "site": page[3], "words": page[4]},
         "n_pages": n_pages, "terms": rows, "dot": dot, "query_norm": query_norm, "page_norm": page_norm,
         "cosine": cosine, "title_terms": title_terms, "title_share": share, "title_bonus_max": TITLE_BONUS,
-        "title_bonus": TITLE_BONUS * share, "score": cosine + TITLE_BONUS * share,
+        "title_bonus": TITLE_BONUS * share, "emph_terms": emph_terms, "format_share": format_share,
+        "format_bonus_max": FORMAT_BONUS, "format_bonus": FORMAT_BONUS * format_share,
+        "score": final_score(cosine, share, format_share),
         "all_terms_present": all(r["page_tf"] > 0 for r in rows) and bool(rows),
     }

@@ -5,7 +5,7 @@ The search page's ranking in two database round trips (instead of about nine).
     total, results = search_page(connection, "inverted index", page=1, per_page=10, site=None)
 
 It gives exactly the scores of rank() (TF-IDF weights, cosine similarity), keeps only the pages that contain
-every query word (and are on `site`), adds the title bonus of ranker.explain, and returns the requested page of
+every query word (and are on `site`), adds the title and formatting bonuses of ranker.explain, and returns the requested page of
 results with the data the results page shows. rank() itself is unchanged and is still the reference: the tests
 check that both give the same cosine scores.
 
@@ -13,7 +13,7 @@ Why it is faster: the old path called rank() for every matching page (3 queries)
 boosted titles (1), read the result pages (1) and their query words (1) - nine trips to a cloud database about
 70 ms away - and downloaded the full text of the 10 result pages just to cut a 30-word snippet from it.
 """
-from ranker.explain import TITLE_BONUS, query_terms, title_share
+from ranker.explain import final_score, query_terms, title_share
 
 SNIPPET_WINDOW = 1500      # characters of page text sent for each result's snippet
 SNIPPET_LEAD = 400         # of which this many come before the first query word
@@ -25,10 +25,11 @@ WITH q(term, qtf) AS (SELECT * FROM unnest(%(terms)s::text[], %(qtfs)s::int[])),
             FROM q JOIN terms AS t ON t.term = q.term CROSS JOIN n
             WHERE t.doc_freq > 0),
      qn AS (SELECT sqrt(sum((qtf * idf) ^ 2)) AS norm, count(*) AS known FROM qt),
-     sc AS (SELECT p.page_id, sum(p.tf * qt.idf * qt.idf * qt.qtf) AS dot, count(*) AS hits
+     sc AS (SELECT p.page_id, sum(p.tf * qt.idf * qt.idf * qt.qtf) AS dot, count(*) AS hits,
+                   count(*) FILTER (WHERE p.emph > 0) AS emph_hits
             FROM qt JOIN postings AS p ON p.term_id = qt.id
             GROUP BY p.page_id)
-SELECT sc.page_id, sc.dot / (pn.norm * qn.norm) AS cosine, pg.title
+SELECT sc.page_id, sc.dot / (pn.norm * qn.norm) AS cosine, pg.title, sc.emph_hits
 FROM sc
 JOIN page_norms AS pn ON pn.page_id = sc.page_id
 JOIN pages AS pg ON pg.id = sc.page_id
@@ -61,8 +62,8 @@ def search_page(connection, query, page=1, per_page=10, site=None):
     with connection.cursor() as cursor:
         cursor.execute(_SCORES_SQL, {"terms": list(terms), "qtfs": list(terms.values()),
                                      "n_terms": len(terms), "site": site or None})
-        scored = [(page_id, cosine + TITLE_BONUS * title_share(terms, title), cosine)
-                  for page_id, cosine, title in cursor.fetchall()]
+        scored = [(page_id, final_score(cosine, title_share(terms, title), emph_hits / len(terms)), cosine)
+                  for page_id, cosine, title, emph_hits in cursor.fetchall()]
         scored.sort(key=lambda row: (-row[1], row[0]))
         total = len(scored)
         start = (max(page, 1) - 1) * per_page

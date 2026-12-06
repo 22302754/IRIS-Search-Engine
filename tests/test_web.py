@@ -133,3 +133,49 @@ def test_special_characters_in_the_query_are_escaped(search_results):
     page = get_page("/results?q=%3Cscript%3Ealert(1)%3C%2Fscript%3E+%22quoted%22+100%25").get_data(as_text=True)
     assert "<script>alert(1)</script>" not in page
     assert "&lt;script&gt;" in page
+
+
+# ------------------------------------------------------------------ supervisor's changes (December 2026)
+def test_start_page_is_simple_like_a_web_search_engine():
+    page = get_page("/").get_data(as_text=True)
+    assert 'action="/results"' in page and "data-history" in page
+    assert "IRIS Search" in page and "Feeling Lucky" in page
+    assert "<select" not in page and "All sites" not in page          # no site menu
+    assert "/how-it-works" in page and "/database" in page
+
+
+def test_feeling_lucky_opens_the_first_result(search_results):
+    response = get_page("/lucky?q=anything")
+    assert response.status_code == 302 and response.headers["Location"] == "https://example.com/page-1"
+
+
+def test_feeling_lucky_without_results_shows_the_results_page(monkeypatch):
+    monkeypatch.setitem(app.config, "SEARCH_PROVIDER", lambda query: [])
+    response = get_page("/lucky?q=nothing")
+    assert response.status_code == 302 and "/results?q=nothing" in response.headers["Location"]
+
+
+def test_how_it_works_page_explains_the_score():
+    page = get_page("/how-it-works").get_data(as_text=True)
+    assert "score = cosine similarity" in page and "sorted by score, highest first" in page
+
+
+def test_results_page_records_the_search_in_the_history(search_results):
+    page = get_page("/results?q=inverted+index").get_data(as_text=True)
+    assert 'data-record-query="inverted index"' in page and 'data-record-total="25"' in page
+    assert "Recent searches" in page and "iris.js" in page and "<select" not in page
+    assert "Sorted by score, highest first" in page
+
+
+def test_failed_search_is_not_recorded(monkeypatch):
+    def unavailable(query):
+        raise SearchBackendUnavailable("offline")
+
+    monkeypatch.setitem(app.config, "SEARCH_PROVIDER", unavailable)
+    page = get_page("/results?q=web").get_data(as_text=True)
+    assert "data-record-query" not in page
+
+
+def test_database_page_without_a_database_says_so(search_results):
+    response = get_page("/database")
+    assert response.status_code == 503 and b"The database is not reachable" in response.data

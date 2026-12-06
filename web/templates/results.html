@@ -4,26 +4,22 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>IRIS Results</title>
+  <link rel="icon" href="{{ url_for('static', filename='iris-logo.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body class="results-view">
+<body class="results-view"{% if query and not search_error %} data-record-query="{{ query }}" data-record-site="{{ site or '' }}" data-record-label="{{ site_labels[site] if site else '' }}" data-record-total="{{ total }}"{% endif %}>
   <header class="site-header results-header">
     <form action="{{ url_for('results') }}" method="get" class="search-form">
       <label class="visually-hidden" for="search-query">Search terms</label>
       <div class="search-control compact">
         <span class="search-icon" aria-hidden="true"></span>
-        <input id="search-query" type="search" name="q" value="{{ query }}" placeholder="Search the index" required>
-        <label class="visually-hidden" for="search-site">Site</label>
-        <select id="search-site" name="site" class="site-select">
-          <option value="">All sites</option>
-          {% for key, label in sites.items() %}
-          <option value="{{ key }}"{% if key == site %} selected{% endif %}>{{ label }}</option>
-          {% endfor %}
-        </select>
+        <input id="search-query" type="search" name="q" value="{{ query }}" placeholder="Search IRIS" autocomplete="off" required>
         <button type="submit">Search <span aria-hidden="true">&rarr;</span></button>
+        {% set history_current = (query ~ "|" ~ (site or "")) if query else "" %}
+        {% include "_history.html" %}
       </div>
     </form>
-    <a class="brand-lockup" href="{{ url_for('home') }}" aria-label="IRIS Search Engine home">
+    <a class="brand-lockup" href="{{ url_for('home') }}" aria-label="IRIS Search Engine start page">
       <img class="brand-symbol" src="{{ url_for('static', filename='iris-logo.svg') }}" alt="">
       <span class="brand-copy">
         <span class="brand-name">IRIS</span>
@@ -47,6 +43,10 @@
         {% endif %}
       </p>
     </section>
+    {% if total %}
+    <p class="sort-note">Sorted by score, highest first. Score = cosine similarity + title bonus + formatting bonus ·
+      <a href="{{ url_for('how_it_works') }}">how scores work</a></p>
+    {% endif %}
 
     {% if total == 0 %}
       <div class="no-results">
@@ -75,7 +75,7 @@
             <p class="result-snippet">{{ r.snippet|highlight(query) }}</p>
             <div class="result-meta">
               <span class="result-rank">Rank <b>{{ loop.index + ((page - 1) * 10) }}</b></span>
-              <span class="result-score">Score <b>{{ "%.4f"|format(r.score) }}</b></span>
+              <span class="result-score" title="cosine similarity + title bonus + formatting bonus">Score <b>{{ "%.4f"|format(r.score) }}</b></span>
               {% if r.site %}<span class="result-site">{{ site_labels.get(r.site, r.site) }}</span>{% endif %}
               {% if r.matched_terms %}
               <span class="result-terms">
@@ -110,19 +110,9 @@
 
   <footer class="site-footer results-footer">
     <span>IRIS / SEARCH INDEX</span>
+    {% include "_nav.html" %}
     <span>{{ total }} RECORDS</span>
   </footer>
-  <script>
-    // Enter in the search box always starts the search, whatever has the focus inside the form.
-    document.querySelectorAll("form.search-form").forEach(function (form) {
-      form.addEventListener("keydown", function (event) {
-        if (event.key === "Enter" && !event.isComposing && event.target.tagName !== "BUTTON") {
-          event.preventDefault();
-          var box = form.querySelector("input[name=q]");
-          if (box && box.value.trim()) { form.submit(); }
-        }
-      });
-    });
-  </script>
+  <script src="{{ url_for('static', filename='iris.js') }}"></script>
 </body>
 </html>

@@ -20,6 +20,16 @@ except ImportError:
     TITLE_BONUS, FORMAT_BONUS = 0.1, 0.05
 
 app = Flask(__name__)
+
+
+@app.context_processor
+def static_version():
+    """asset_version changes whenever style.css or iris.js changes, so browsers load the new files at once
+    instead of a cached old copy (used as ?v= in the templates)."""
+    folder = os.path.join(app.root_path, "static")
+    stamps = [os.path.getmtime(os.path.join(folder, name)) for name in ("style.css", "iris.js")
+              if os.path.exists(os.path.join(folder, name))]
+    return {"asset_version": int(max(stamps)) if stamps else 0}
 app.jinja_env.filters["highlight"] = lambda value, query: highlight(value, query)
 
 PER_PAGE = 10

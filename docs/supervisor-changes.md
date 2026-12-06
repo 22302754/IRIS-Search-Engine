@@ -14,6 +14,8 @@ Asked at the supervisor meeting after week 6.
 
 | 7 | Pictures in the results | Next to a result, a small picture of the page: its share image (`og:image`), else the first real picture of its text. Logos, icons and tiny images are skipped, a picture used by more than 5 pages is treated as a logo, and a picture the other site refuses to show simply disappears. Only the address is stored (`pages.image_url`). | `crawler/cleaner.py`, `ranker/search.py`, `results.html` |
 
+| 8 | Search by web address | A query that is a web address (`https://ciu.edu.tr/en/about-us`, `www.python.org`, `ciu.edu.tr`) finds the crawled pages at that address, the exact address first, marked *Exact address* / *Address match*. Names with a dot such as `node.js` stay ordinary queries, and an address with no crawled page is searched as words. | `ranker/search.py` |
+
 ## Score
 
 score = cosine similarity + 0.1 × (query words in the title) + 0.05 × (query words emphasized in the page)

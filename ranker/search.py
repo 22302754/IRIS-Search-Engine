@@ -13,6 +13,8 @@ Why it is faster: the old path called rank() for every matching page (3 queries)
 boosted titles (1), read the result pages (1) and their query words (1) - nine trips to a cloud database about
 70 ms away - and downloaded the full text of the 10 result pages just to cut a 30-word snippet from it.
 """
+import re
+
 from ranker.explain import final_score, query_terms, title_share
 
 SNIPPET_WINDOW = 1500      # characters of page text sent for each result's snippet
@@ -59,8 +61,69 @@ WHERE pg.id = ANY(%(ids)s)
 """
 
 
+_URL_QUERY = re.compile(r"^(https?://)?(www\.)?(?P<rest>([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?(/\S*)?)$", re.IGNORECASE)
+
+_URL_PAGES_SQL = """
+SELECT id, count(*) OVER () AS total
+FROM pages
+WHERE url ILIKE %(pattern)s AND (%(site)s::text IS NULL OR site = %(site)s::text)
+ORDER BY (rtrim(regexp_replace(lower(url), '^https?://(www\\.)?', ''), '/') = %(exact)s) DESC, length(url), id
+LIMIT %(limit)s OFFSET %(offset)s
+"""
+
+
+_ADDRESS_ENDINGS = {"com", "org", "net", "edu", "gov", "tr", "cy", "io", "uk", "de", "fr", "eu", "info", "co", "us", "ly"}
+
+
+def address_of(query):
+    """The address part of a query that is a web address ("https://ciu.edu.tr/en", "www.python.org", "ciu.edu.tr"),
+    lower-cased, without http(s):// and www. and the final slash; None for an ordinary query."""
+    text = (query or "").strip()
+    match = _URL_QUERY.match(text)
+    if not match:
+        return None
+    rest = match.group("rest").rstrip("/").lower()
+    host = rest.split("/", 1)[0].split(":", 1)[0]
+    looks_like_address = (match.group(1) or match.group(2) or "/" in rest
+                          or host.rsplit(".", 1)[-1] in _ADDRESS_ENDINGS)
+    return rest if looks_like_address else None             # "node.js" stays an ordinary query
+
+
+def search_address(connection, address, page=1, per_page=10, site=None):
+    """(total, [result dicts]) for a query that is a web address: the page with exactly that address first,
+    then the other crawled pages whose address contains it (shortest first)."""
+    pattern = "%" + address.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    with connection.cursor() as cursor:
+        cursor.execute(_URL_PAGES_SQL, {"pattern": pattern, "exact": address, "site": site or None,
+                                        "limit": per_page, "offset": (max(page, 1) - 1) * per_page})
+        rows = cursor.fetchall()
+        if not rows:
+            return 0, []
+        total = rows[0][1]
+        cursor.execute(_DETAILS_SQL, {"terms": [], "ids": [row[0] for row in rows], "lead": SNIPPET_LEAD,
+                                      "window": SNIPPET_WINDOW, "shared": SHARED_IMAGE_LIMIT})
+        details = {row[0]: row for row in cursor.fetchall()}
+    results = []
+    for page_id, _ in rows:
+        if page_id not in details:
+            continue
+        _, title, url, description, page_site, image_url, part, part_start, _ = details[page_id]
+        exact = url.lower().split("://", 1)[-1].removeprefix("www.").rstrip("/") == address
+        results.append({"id": page_id, "title": title or url, "url": url, "description": description,
+                        "text_part": part or "", "part_is_cut": part_start > 1, "site": page_site,
+                        "matched_terms": {}, "score": 1.0 if exact else 0.0, "cosine": 0.0,
+                        "image_url": image_url, "match": "address"})
+    return total, results
+
+
 def search_page(connection, query, page=1, per_page=10, site=None):
-    """(total, [result dicts]) for one page of results, best first."""
+    """(total, [result dicts]) for one page of results, best first. A query that is a web address finds the
+    crawled pages at that address instead (search_address)."""
+    address = address_of(query)
+    if address:
+        found = search_address(connection, address, page, per_page, site)
+        if found[0]:
+            return found                                     # no page at that address: search its words
     terms = query_terms(query)
     if not terms:
         return 0, []

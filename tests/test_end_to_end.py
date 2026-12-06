@@ -157,3 +157,19 @@ def test_result_pictures_skip_logos_shared_by_many_pages(e2e_database):
     assert all(r["image"] is None for r in client.get("/search?q=football").get_json()["results"])
     page = client.get(f"/database?id=1").get_data(as_text=True)
     assert "image_url" in page
+
+
+def test_searching_a_web_address_finds_the_page_at_it(e2e_database):
+    from indexer.build import build_index
+
+    build_index(e2e_database, force_full=True)
+    client = web_app.app.test_client()
+    exact = client.get("/search?q=https://e2e.test/crawler/").get_json()
+    assert exact["total"] == 1 and exact["results"][0]["url"] == "https://e2e.test/crawler"
+    assert exact["results"][0]["score"] == 1.0
+    everything = client.get("/search?q=https://e2e.test").get_json()
+    assert everything["total"] == len(PAGES)                         # every page at that address
+    html = client.get("/results?q=https://e2e.test/crawler").get_data(as_text=True)
+    assert "Exact address" in html and "This is a web address" in html
+    # an address with no crawled page falls back to an ordinary search of its words
+    assert client.get("/search?q=https://nowhere.test/crawler").get_json()["total"] == 0

@@ -196,3 +196,15 @@ def test_search_page_snippet_window_starts_near_the_query_word(db):
     _, results = search_page(db, "rank", per_page=10)
     assert results[0]["part_is_cut"] and "rank" in results[0]["text_part"]
     assert len(results[0]["text_part"]) <= 1500
+
+
+def test_web_addresses_are_recognised_but_names_with_a_dot_are_not():
+    from ranker.search import address_of
+
+    assert address_of("https://ciu.edu.tr/en/about-us/") == "ciu.edu.tr/en/about-us"
+    assert address_of("HTTP://WWW.CIU.EDU.TR/EN") == "ciu.edu.tr/en"
+    assert address_of("www.python.org") == "python.org"
+    assert address_of("docs.python.org/3/library") == "docs.python.org/3/library"
+    assert address_of("ciu.edu.tr") == "ciu.edu.tr"
+    for words in ("node.js", "asp.net core", "inverted index", "python 3.12"):
+        assert address_of(words) is None

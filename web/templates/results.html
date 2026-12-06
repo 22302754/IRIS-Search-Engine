@@ -33,7 +33,8 @@
       <div>
         <p class="eyebrow">INDEX / SEARCH RESULTS</p>
         <h1>Results for <span class="query-text">&quot;{{ query }}&quot;</span></h1>
-        {% if total %}<p class="sort-note">Sorted by score, highest first · score = cosine similarity + title bonus + formatting bonus ·
+        {% if total and results and results[0].match == "address" %}<p class="sort-note">This is a web address: these are the crawled pages at it, the exact address first.</p>
+        {% elif total %}<p class="sort-note">Sorted by score, highest first · score = cosine similarity + title bonus + formatting bonus ·
           <a href="{{ url_for('how_it_works') }}">how scores work</a></p>{% endif %}
         {% if site %}<p class="site-filter">Only in <b>{{ site_labels[site] }}</b> · <a href="{{ url_for('results', q=query) }}">search all sites</a></p>{% endif %}
       </div>
@@ -73,14 +74,18 @@
             <p class="result-snippet">{{ r.snippet|highlight(query) }}</p>
             <div class="result-meta">
               <span class="result-rank">Rank <b>{{ loop.index + ((page - 1) * 10) }}</b></span>
+              {% if r.match == "address" %}
+              <span class="result-score">{% if r.score >= 1 %}<b>Exact address</b>{% else %}<b>Address match</b>{% endif %}</span>
+              {% else %}
               <span class="result-score" title="cosine similarity + title bonus + formatting bonus">Score <b>{{ "%.4f"|format(r.score) }}</b></span>
+              {% endif %}
               {% if r.site %}<span class="result-site">{{ site_labels.get(r.site, r.site) }}</span>{% endif %}
               {% if r.matched_terms %}
               <span class="result-terms">
                 {% for term, tf in r.matched_terms|dictsort %}<span class="term-chip">{{ term }} <i>×{{ tf }}</i></span>{% endfor %}
               </span>
               {% endif %}
-              {% if r.id %}<a class="result-explain" href="{{ url_for('explain_page', q=query, id=r.id) }}">How was this ranked?</a>{% endif %}
+              {% if r.id and r.match != "address" %}<a class="result-explain" href="{{ url_for('explain_page', q=query, id=r.id) }}">How was this ranked?</a>{% endif %}
             </div>
           </div>
           {% if r.image %}

@@ -46,6 +46,9 @@ The names, table columns and JSON format that connect the modules are fixed in
 | [How results are sorted](https://iris-search-re83.onrender.com/how-it-works) | Crawl → index → rank, and the score formula |
 | [How we store information](https://iris-search-re83.onrender.com/database) | The five database tables and one real page, table by table |
 
+Typing a web address (for example `ciu.edu.tr/en` or `https://www.python.org`) shows the crawled pages at that
+address, the exact one first.
+
 **Score** = cosine similarity (TF-IDF) + 0.1 × query words in the title + 0.05 × query words the page writes in bold,
 italic, underline or a sub-heading. Only pages that contain every query word are shown.
 
@@ -67,7 +70,7 @@ ranked by TF-IDF and cosine similarity.
 | All-words matching, ranking details per result and `/explain` page | Team | ✅ |
 | Supervisor's requests (week 6): simple start page, search history, suggestions while typing, `/how-it-works` and `/database` pages, formatting bonus | Team | ✅ ([details](docs/supervisor-changes.md)) |
 | Pictures next to the results | Team | ✅ last part of week 6 |
-| Tests on every pull request (GitHub Actions) | Elpi | ✅ 143 tests ([testing](docs/report/testing-section.md)) |
+| Tests on every pull request (GitHub Actions) | Elpi | ✅ 145 tests ([testing](docs/report/testing-section.md)) |
 | Public website (Render) – 20 of 20 test queries under 1 s, median 189 ms | Mohammed | ✅ [iris-search-re83.onrender.com](https://iris-search-re83.onrender.com) |
 
 ## Roadmap
@@ -93,7 +96,7 @@ IRIS-Search-Engine/
 ├── ranker/             rank(query, k): TF-IDF + cosine similarity; check of the 20 test queries
 ├── web/                Flask app: start page, results, history, /explain, /how-it-works, /database, /search and /suggest APIs
 ├── infra/              backup, restore, data-quality check, smoke test
-├── tests/              143 pytest tests for every module
+├── tests/              145 pytest tests for every module
 ├── docs/               requirements, contracts, schema, test queries, meeting notes
 │   ├── report/         draft sections of the final report
 │   └── weekly/         weekly submission notes

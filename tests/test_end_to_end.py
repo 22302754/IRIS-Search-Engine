@@ -80,6 +80,10 @@ def test_index_then_search_returns_the_expected_first_result(e2e_database):
     # a word that is in no page: nothing is shown
     assert client.get("/search?q=inverted+football").get_json()["total"] == 0
 
+    # suggestions while typing come from the page titles (site names removed)
+    assert client.get("/suggest?q=inve").get_json()["suggestions"] == ["Inverted index"]
+    assert "Web crawler" in client.get("/suggest?q=craw").get_json()["suggestions"]
+
     # site filter
     assert client.get("/search?q=blueprints&site=wikipedia").get_json()["total"] == 0
     assert client.get("/search?q=blueprints&site=flask-docs").get_json()["total"] == 1

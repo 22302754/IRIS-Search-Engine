@@ -4,7 +4,7 @@ import re
 from time import perf_counter
 
 from dotenv import load_dotenv
-from flask import Flask, jsonify, redirect, render_template, request, url_for
+from flask import Flask, jsonify, render_template, request
 from markupsafe import Markup, escape
 
 load_dotenv()
@@ -238,24 +238,39 @@ def collection_numbers():
 
 @app.route("/")
 def home():
-    """Start page, simple like a web search engine: the logo, one search box (with your recent searches) and two
-    buttons. A search goes straight to /results."""
+    """Start page, simple like a web search engine: the logo and one search box (with your recent searches and
+    suggestions while typing). A search goes straight to /results."""
     return render_template("start.html")
 
 
-@app.route("/lucky")
-def lucky():
-    """I'm Feeling Lucky: open the first result directly (the results page when there is none)."""
-    query = request.args.get("q", "").strip()
-    if not query:
-        return redirect(url_for("home"))
-    try:
-        payload = execute_search(query, 1)
-    except SearchBackendUnavailable:
-        payload = {"results": []}
-    if payload["results"] and payload["results"][0].get("url"):
-        return redirect(payload["results"][0]["url"])
-    return redirect(url_for("results", q=query))
+_SUGGEST_CACHE = {}
+
+
+@app.route("/suggest")
+def suggest_api():
+    """Suggestions while typing: page titles that contain the typed letters (ranker/suggest.py)."""
+    from ranker.suggest import rank_suggestions, suggest
+
+    typed = request.args.get("q", "").strip()[:80]
+    if len(typed) < 2:
+        return jsonify({"q": typed, "suggestions": []})
+    provider = app.config.get("SEARCH_PROVIDER")
+    if provider is not None:                   # tests without a database: titles of the provider's results
+        titles = [r.get("title", "") for r in provider(typed)]
+        return jsonify({"q": typed, "suggestions": rank_suggestions(titles, typed)})
+    key = typed.lower()
+    if key not in _SUGGEST_CACHE:
+        def work(connection):
+            with connection.cursor() as cursor:
+                return suggest(cursor, typed)
+        try:
+            found = _with_connection(work)
+        except SearchBackendUnavailable:
+            return jsonify({"q": typed, "suggestions": []}), 503
+        if len(_SUGGEST_CACHE) > 2000:
+            _SUGGEST_CACHE.clear()
+        _SUGGEST_CACHE[key] = found
+    return jsonify({"q": typed, "suggestions": _SUGGEST_CACHE[key]})
 
 
 @app.route("/history")

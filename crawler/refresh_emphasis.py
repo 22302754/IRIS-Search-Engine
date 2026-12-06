@@ -25,6 +25,18 @@ from crawler.iris_spider import USER_AGENT
 from crawler.pipelines import database_url, ensure_pages_table
 
 BATCH = 50
+# The pages are downloaded for about half an hour. One database connection kept open all that time was silently
+# dropped by the network and the next write waited forever (6 Dec 2026), so every batch now uses its own short
+# connection with TCP keep-alives and timeouts, and is retried.
+CONNECT_OPTIONS = {"connect_timeout": 15, "keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10,
+                   "keepalives_count": 5, "options": "-c statement_timeout=60000"}
+WRITE_ATTEMPTS = 4
+
+
+def connect(url):
+    import psycopg2
+
+    return psycopg2.connect(url, **CONNECT_OPTIONS)
 
 
 def pages_to_refresh(conn, only=None, limit=None, everything=False):
@@ -64,9 +76,9 @@ class EmphasisSpider(scrapy.Spider):
         "LOG_LEVEL": "INFO",
     }
 
-    def __init__(self, rows=None, conn=None, *args, **kwargs):
+    def __init__(self, rows=None, db_url=None, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.rows, self.conn = rows or [], conn
+        self.rows, self.db_url = rows or [], db_url
         self.pending, self.updated, self.empty, self.failed = [], 0, 0, 0
 
     async def start(self):                   # Scrapy >= 2.13
@@ -98,14 +110,29 @@ class EmphasisSpider(scrapy.Spider):
     def flush(self):
         if not self.pending:
             return
-        with self.conn.cursor() as cur:
-            # updated_at moves forward only when the emphasized words changed, so the next incremental index
-            # build re-indexes exactly those pages; image_url '' means "checked, no picture"
-            cur.executemany("UPDATE pages SET updated_at = CASE WHEN emphasis IS DISTINCT FROM %s AND %s <> '' "
-                            "THEN now() ELSE updated_at END, "
-                            "emphasis = CASE WHEN %s <> '' THEN %s ELSE emphasis END, image_url = %s WHERE id = %s",
-                            [(e, e, e, e, img, pid) for e, img, pid in self.pending])
-        self.conn.commit()
+        import time
+
+        import psycopg2
+
+        rows = [(e, e, e, e, img, pid) for e, img, pid in self.pending]
+        for attempt in range(1, WRITE_ATTEMPTS + 1):
+            try:
+                with connect(self.db_url) as conn, conn.cursor() as cur:
+                    # updated_at moves forward only when the emphasized words changed, so the next incremental
+                    # index build re-indexes exactly those pages; image_url '' means "checked, no picture"
+                    cur.executemany("UPDATE pages SET updated_at = CASE WHEN emphasis IS DISTINCT FROM %s AND %s <> '' "
+                                    "THEN now() ELSE updated_at END, "
+                                    "emphasis = CASE WHEN %s <> '' THEN %s ELSE emphasis END, image_url = %s "
+                                    "WHERE id = %s", rows)
+                conn.close()
+                break
+            except psycopg2.OperationalError as exc:
+                if attempt == WRITE_ATTEMPTS:
+                    self.logger.error("could not save %d pages: %s", len(rows), exc)
+                    self.pending = []
+                    return
+                self.logger.warning("database write failed (%s); retry %d", exc.__class__.__name__, attempt)
+                time.sleep(3 * attempt)
         self.updated += len(self.pending)
         self.logger.info("emphasis and picture saved for %d pages", self.updated)
         self.pending = []
@@ -127,19 +154,17 @@ def main(argv=None):
     if not url:
         print("DATABASE_URL is not set (shell or .env).", file=sys.stderr)
         return 1
-    import psycopg2
-
-    conn = psycopg2.connect(url)
+    conn = connect(url)
     only = [s for s in args.only.split(",") if s] or None
     rows = pages_to_refresh(conn, only, args.limit, args.all)
+    conn.close()
     print(f"{len(rows):,} pages to download again.")
     if not rows:
         return 0
     process = CrawlerProcess()
     crawler = process.create_crawler(EmphasisSpider)
-    process.crawl(crawler, rows=rows, conn=conn)
+    process.crawl(crawler, rows=rows, db_url=url)
     process.start()
-    conn.close()
     print("Now run:  python -m indexer.build   (re-indexes the updated pages)")
     return 0
 

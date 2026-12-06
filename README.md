@@ -35,9 +35,23 @@ flowchart LR
 The names, table columns and JSON format that connect the modules are fixed in
 **[docs/contracts.md](docs/contracts.md)**.
 
+## What you can do on the website
+
+| Page | What it shows |
+| --- | --- |
+| [Start page](https://iris-search-re83.onrender.com) | Simple, like a web search engine: the IRIS logo and one search box. While you type, your past searches and the closest page titles appear under the box |
+| Results | 10 results per page, sorted by score (highest first): title, address, snippet with the query words in **bold**, score, site, and a picture of the page when it has one |
+| *How was this ranked?* | Every number behind one result's score: TF, DF, IDF, cosine similarity, title bonus and formatting bonus |
+| [Search history](https://iris-search-re83.onrender.com/history) | Every search made in this browser; click one to see its results again. Kept only in the browser |
+| [How results are sorted](https://iris-search-re83.onrender.com/how-it-works) | Crawl → index → rank, and the score formula |
+| [How we store information](https://iris-search-re83.onrender.com/database) | The five database tables and one real page, table by table |
+
+**Score** = cosine similarity (TF-IDF) + 0.1 × query words in the title + 0.05 × query words the page writes in bold,
+italic, underline or a sub-heading. Only pages that contain every query word are shown.
+
 ## Status
 
-The search engine works end to end: a query on the search page is answered from the shared database with pages
+The search engine works end to end and is online: a query is answered from the shared database with pages
 ranked by TF-IDF and cosine similarity.
 
 | Module | Owner | Status |
@@ -50,8 +64,9 @@ ranked by TF-IDF and cosine similarity.
 | Indexer `python3 -m indexer.build` – full and incremental | Hani | ✅ 102,449 terms, 1.46 million postings ([schema](docs/schema.sql)) |
 | `GET /search` JSON API – all 20 benchmark queries under 1 s | Hani | ✅ |
 | Search page and results page – paging, snippets with the query words in bold | Elpi | ✅ |
-| Site filter, all-words matching, ranking details per result and `/explain` page | Team | ✅ |
-| Supervisor's changes (Dec): simple start page, search history, suggestions while typing, pictures in the results, `/how-it-works` and `/database` pages, formatting bonus | Team | ✅ ([details](docs/supervisor-changes.md)) |
+| All-words matching, ranking details per result and `/explain` page | Team | ✅ |
+| Supervisor's requests (week 6): simple start page, search history, suggestions while typing, `/how-it-works` and `/database` pages, formatting bonus | Team | ✅ ([details](docs/supervisor-changes.md)) |
+| Pictures next to the results | Team | ✅ last part of week 6 |
 | Tests on every pull request (GitHub Actions) | Elpi | ✅ 143 tests ([testing](docs/report/testing-section.md)) |
 | Public website (Render) – 20 of 20 test queries under 1 s, median 189 ms | Mohammed | ✅ [iris-search-re83.onrender.com](https://iris-search-re83.onrender.com) |
 
@@ -62,10 +77,11 @@ ranked by TF-IDF and cosine similarity.
 | 1 | 5–11 Oct | Repository, roles, seed sites, robots.txt check, test spider | ✅ |
 | 2 | 12–18 Oct | Full crawler and storage (1,360 pages); module contracts; search page | ✅ |
 | 3 | 19–25 Oct | Incremental re-crawl, 9 sites (3,769 pages), shared cloud database | ✅ |
-| 4 | 26 Oct – 1 Nov | **Milestone: first end-to-end search** – pre-processing, index, ranking, API, tests, weekly crawl | ✅ (public website pending) |
+| 4 | 26 Oct – 1 Nov | **Milestone: first end-to-end search** – pre-processing, index, ranking, API, tests, weekly crawl | ✅ |
 | – | 2–20 Nov | Midterm examinations: project paused (the weekly crawl kept running) | ⏸ |
-| 5 | 23–29 Nov | **Finish the system**: public website ✅, Precision@10 evaluation, browser checks, demo video, complete final report | 🔄 Current week |
-| 6 | 30 Nov – 6 Dec | **New features and design**: collection statistics page, "Did you mean?" and autocomplete, BM25 comparison, new responsive design and dark mode; final presentation and submission (Sun 6 Dec) | ⏳ |
+| 5 | 23–29 Nov | **Finish the system**: public website, crawl twice a week, relevance judging, first draft of the final report | ✅ |
+| 6 | 30 Nov – 6 Dec | **Supervisor's requests**: simple start page, search history, suggestions while typing, database and ranking pages, formatting bonus; **pictures in the results** (last part) | ✅ |
+| – | After week 6 | Final presentation | ⏳ Next |
 
 ## Repository structure
 
@@ -75,9 +91,9 @@ IRIS-Search-Engine/
 ├── preprocessing/      preprocess(text): tokens, stop words, stemming
 ├── indexer/            inverted index builder (terms, postings, page_norms), full or incremental
 ├── ranker/             rank(query, k): TF-IDF + cosine similarity; check of the 20 test queries
-├── web/                Flask app: search page, results page, /search JSON API
+├── web/                Flask app: start page, results, history, /explain, /how-it-works, /database, /search and /suggest APIs
 ├── infra/              backup, restore, data-quality check, smoke test
-├── tests/              122 pytest tests for every module
+├── tests/              143 pytest tests for every module
 ├── docs/               requirements, contracts, schema, test queries, meeting notes
 │   ├── report/         draft sections of the final report
 │   └── weekly/         weekly submission notes
@@ -108,6 +124,7 @@ DATABASE_URL=postgresql://...
 | Command | What it does |
 | --- | --- |
 | `python3 -m flask --app web.app run --port 8000` | Run the search engine at `http://localhost:8000` |
+| `GET /search?q=<query>` · `GET /suggest?q=<letters>` | JSON: one page of results · suggestions while typing |
 | `python3 run_pipeline.py` | robots.txt check → crawl → crawl report → index (`--only ir-book` for one site) |
 | `python3 -m indexer.build` | Update the index for new or changed pages (`--full` rebuilds everything) |
 | `python3 -m crawler.refresh_emphasis` | One time: download the crawled pages again to fill their bold / italic / underline words and pictures |
@@ -126,6 +143,7 @@ DATABASE_URL=postgresql://...
 | Project | [requirement.md](docs/requirement.md) | Functional and non-functional requirements |
 | | [contracts.md](docs/contracts.md) | How the modules connect: tables, functions, JSON |
 | | [meeting-notes.md](docs/meeting-notes.md) | Decisions log and meeting notes |
+| | [supervisor-changes.md](docs/supervisor-changes.md) | The supervisor's requests of week 6 and how we built them |
 | Data | [seed-sites.md](docs/seed-sites.md) | The crawled sites and their robots.txt check |
 | | [crawl-report.md](docs/crawl-report.md) | Pages and words per site from the latest crawl |
 | | [data-quality.md](docs/data-quality.md) | Leftover menu text, short pages, near-duplicates |

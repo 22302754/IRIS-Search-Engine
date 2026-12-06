@@ -60,6 +60,8 @@ jobs:
 
       - name: Fill emphasized words and pictures of the pages already crawled (only when ticked)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.refresh_emphasis }}
+        timeout-minutes: 60
+        continue-on-error: true          # what was saved stays saved; the crawl and the index still run
         run: python -m crawler.refresh_emphasis
 
       - name: Crawl -> report -> index

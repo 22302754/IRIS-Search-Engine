@@ -9,7 +9,9 @@
 </head>
 <body class="home-view">
   <header class="home-top">
-    {% include "_nav.html" %}
+    <nav class="site-links" aria-label="Search history">
+      <a href="{{ url_for('history_page') }}">Search history</a>
+    </nav>
   </header>
 
   <main class="home">
@@ -34,8 +36,10 @@
   </main>
 
   <footer class="home-footer">
-    <span>Cyprus International University · ENGI402 Capstone Project</span>
-    {% include "_nav.html" %}
+    <nav class="site-links" aria-label="IRIS pages">
+      <a href="{{ url_for('how_it_works') }}">How results are sorted</a>
+      <a href="{{ url_for('database_page') }}">How we store information</a>
+    </nav>
   </footer>
   <script src="{{ url_for('static', filename='iris.js') }}"></script>
 </body>

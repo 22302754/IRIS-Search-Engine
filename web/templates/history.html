@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IRIS · Search history</title>
+  <link rel="icon" href="{{ url_for('static', filename='iris-logo.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="results-view">
+  <header class="site-header results-header">
+    <a class="back-link" href="{{ url_for('home') }}">&larr; Start page</a>
+    <a class="brand-lockup" href="{{ url_for('home') }}" aria-label="IRIS start page">
+      <img class="brand-symbol" src="{{ url_for('static', filename='iris-logo.svg') }}" alt="">
+      <span class="brand-copy"><span class="brand-name">IRIS</span><span class="brand-descriptor">Search Engine</span></span>
+    </a>
+  </header>
+
+  <main class="results-page">
+    <section class="results-intro">
+      <div>
+        <p class="eyebrow">YOUR SEARCHES</p>
+        <h1>Search history</h1>
+        <p class="sort-note">Every search you made in this browser, newest first. Click one to see its results again.</p>
+      </div>
+      <p class="result-count" data-history-count></p>
+    </section>
+
+    <div class="history-actions">
+      <span>Kept only in this browser – nothing is sent to the server.</span>
+      <button type="button" class="history-clear" data-history-clear>Clear history</button>
+    </div>
+    <ol class="history-page-list" data-history-page></ol>
+    <p class="history-empty" data-history-empty hidden>No searches yet. <a href="{{ url_for('home') }}">Start searching</a>.</p>
+  </main>
+
+  <footer class="site-footer results-footer">
+    <span>IRIS / SEARCH HISTORY</span>
+    {% include "_nav.html" %}
+    <span>THIS BROWSER ONLY</span>
+  </footer>
+  <script src="{{ url_for('static', filename='iris.js') }}"></script>
+</body>
+</html>

@@ -258,6 +258,13 @@ def lucky():
     return redirect(url_for("results", q=query))
 
 
+@app.route("/history")
+def history_page():
+    """Every search made in this browser, newest first; clicking one shows its results again.
+    The list lives in the visitor's browser (localStorage), so the page itself is filled by iris.js."""
+    return render_template("history.html")
+
+
 @app.route("/how-it-works")
 def how_it_works():
     """How results are sorted: crawl -> index -> rank, the score formula and the size of the collection."""

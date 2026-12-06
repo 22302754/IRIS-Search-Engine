@@ -18,10 +18,10 @@ ROOT = HERE.parent
 # Columns the crawler can fill. Only the ones that exist in the table are written,
 # so the pipeline also works with the minimal contract table pages(id, url, title, text, crawled_at).
 PAGE_COLUMNS = ["url", "site", "title", "description", "language", "text", "word_count",
-                "content_hash", "etag", "last_modified", "crawled_at", "updated_at", "emphasis"]
+                "content_hash", "etag", "last_modified", "crawled_at", "updated_at", "emphasis", "image_url"]
 # Columns rewritten when a page changed (url, site and crawled_at stay as they were)
 UPDATE_COLUMNS = ["title", "description", "language", "text", "word_count",
-                  "content_hash", "etag", "last_modified", "updated_at", "emphasis"]
+                  "content_hash", "etag", "last_modified", "updated_at", "emphasis", "image_url"]
 
 CREATE_PAGES_SQL = (HERE / "pages_table.sql").read_text(encoding="utf-8")
 
@@ -32,10 +32,12 @@ ALTER TABLE pages ADD COLUMN IF NOT EXISTS last_modified TEXT;
 ALTER TABLE pages ADD COLUMN IF NOT EXISTS updated_at    TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS pages_updated_at_idx ON pages (updated_at);
 ALTER TABLE pages ADD COLUMN IF NOT EXISTS emphasis      TEXT NOT NULL DEFAULT '';
+ALTER TABLE pages ADD COLUMN IF NOT EXISTS image_url     TEXT;
+CREATE INDEX IF NOT EXISTS pages_image_url_idx ON pages (image_url);
 """
 
 
-WEEK3_COLUMNS = {"etag", "last_modified", "updated_at", "emphasis"}
+WEEK3_COLUMNS = {"etag", "last_modified", "updated_at", "emphasis", "image_url"}
 
 
 def ensure_pages_table(cur):

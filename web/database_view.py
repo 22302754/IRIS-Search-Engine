@@ -10,7 +10,7 @@ import math
 
 # What each table is for, in the order the data flows: crawl -> pages -> index -> search
 TABLES = [
-    ("pages", "Crawler", "One row per crawled web page: its address, title, clean text and crawl dates."),
+    ("pages", "Crawler", "One row per crawled web page: its address, title, clean text, picture and crawl dates."),
     ("terms", "Indexer", "One row per distinct word (after pre-processing) and the number of pages that contain it (df)."),
     ("postings", "Indexer", "The inverted index: one row per (word, page) pair, with how often the word is in the page (tf) "
                             "and in its bold, italic, underlined or sub-heading text (emph)."),
@@ -77,13 +77,13 @@ def default_example_id(cursor):
 def page_example(cursor, page_id):
     """Everything IRIS stores about one page, table by table (None if the page does not exist)."""
     cursor.execute("SELECT id, url, site, title, language, word_count, content_hash, crawled_at, updated_at, "
-                   "left(text, %s), length(text), left(emphasis, %s) "
+                   "left(text, %s), length(text), left(emphasis, %s), image_url "
                    "FROM pages WHERE id = %s", (PREVIEW_CHARS, PREVIEW_CHARS // 2, page_id))
     row = cursor.fetchone()
     if row is None:
         return None
     (pid, url, site, title, language, word_count, content_hash, crawled_at, updated_at,
-     text_preview, text_length, emphasis_preview) = row
+     text_preview, text_length, emphasis_preview, image_url) = row
     cursor.execute("SELECT count(*) FROM pages")
     n_pages = cursor.fetchone()[0]
     cursor.execute("SELECT t.id, t.term, t.doc_freq, p.tf, p.emph FROM postings AS p JOIN terms AS t ON t.id = p.term_id "
@@ -100,7 +100,7 @@ def page_example(cursor, page_id):
         "page": {"id": pid, "url": url, "site": site, "title": title or url, "language": language,
                  "word_count": word_count, "content_hash": content_hash, "crawled_at": crawled_at,
                  "updated_at": updated_at, "text_preview": text_preview or "", "text_length": text_length or 0,
-                 "emphasis_preview": emphasis_preview or ""},
+                 "emphasis_preview": emphasis_preview or "", "image_url": image_url},
         "n_pages": n_pages, "terms": terms, "distinct_terms": distinct_terms,
         "norm": norm_row[0] if norm_row else None,
     }

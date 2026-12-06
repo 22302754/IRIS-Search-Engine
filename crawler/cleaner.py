@@ -1,14 +1,14 @@
 """
 IRIS - text cleaning and duplicate helpers used by the crawler.
 
-extract_page(html, url) -> dict with title, text, description, language, word_count, emphasis
+extract_page(html, url) -> dict with title, text, description, language, word_count, emphasis, image_url
                            (or None when the page has too little real text)
 canonicalize(url)       -> one standard form of a URL, so the same page is not crawled twice
 content_hash(text)      -> fingerprint of the page text, so copies at different URLs are skipped
 """
 import hashlib
 import re
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 import lxml.html
 
@@ -42,6 +42,12 @@ BLOCK_TAGS = {
 # The ranker gives a small bonus to a query word found here (supervisor's request, December 2026).
 EMPHASIS_TAGS = ("b", "strong", "i", "em", "u", "h2", "h3", "h4")
 MAX_EMPHASIS_CHARS = 20000
+# The picture shown next to a result: the page's own share image (og:image), else the first real picture of its
+# main content. Logos, icons and tiny images are skipped.
+IMAGE_METAS = ["//meta[@property='og:image']/@content", "//meta[@property='og:image:url']/@content",
+               "//meta[@name='twitter:image']/@content", "//link[@rel='image_src']/@href"]
+NOT_A_PICTURE = re.compile(r"logo|icon|avatar|sprite|badge|spinner|pixel|blank|emoji|button|banner", re.IGNORECASE)
+MIN_IMAGE_SIDE = 80                    # pixels, when the page states the size
 TRACKING_PARAMS = re.compile(r"^(utm_\w+|fbclid|gclid|mc_cid|mc_eid|ref|source)$", re.IGNORECASE)
 
 
@@ -146,13 +152,46 @@ def _emphasis_text(main):
     return "\n".join(parts)[:MAX_EMPHASIS_CHARS]
 
 
+def _usable_image(src, base_url):
+    """Absolute http(s) URL of a picture, or "" for data: URIs, SVG icons and other non-pictures."""
+    src = (src or "").strip()
+    if not src or src.startswith("data:") or len(src) > 1000:
+        return ""
+    absolute = urljoin(base_url, src)
+    if not absolute.startswith(("http://", "https://")):
+        return ""
+    path = urlsplit(absolute).path.lower()
+    if path.endswith((".svg", ".ico", ".gif")) or NOT_A_PICTURE.search(path.rsplit("/", 1)[-1]):
+        return ""
+    return absolute
+
+
+def _first_picture(main, base_url):
+    """The first real picture inside the main content ("" if none)."""
+    for img in main.iter("img"):
+        marks = f"{img.get('class') or ''} {img.get('id') or ''} {img.get('alt') or ''}"
+        if NOT_A_PICTURE.search(marks):
+            continue
+        too_small = False
+        for side in ("width", "height"):
+            value = re.match(r"\d+", img.get(side) or "")
+            if value and int(value.group()) < MIN_IMAGE_SIDE:
+                too_small = True
+        if too_small:
+            continue
+        found = _usable_image(img.get("src") or img.get("data-src"), base_url)
+        if found:
+            return found
+    return ""
+
+
 def _main_text(doc, protect_main=False):
     """Clean text of the main content area of a parsed page."""
     return _main_content(doc, protect_main)[0]
 
 
-def _main_content(doc, protect_main=False):
-    """(clean text, emphasized text) of the main content area of a parsed page."""
+def _main_content(doc, protect_main=False, base_url=""):
+    """(clean text, emphasized text, picture URL) of the main content area of a parsed page."""
     protected = set()
     if protect_main:
         main = _find_main(doc)
@@ -180,11 +219,12 @@ def _main_content(doc, protect_main=False):
 
     # 4. emphasized words, read before the line breaks below are added
     emphasis = _emphasis_text(main)
+    picture = _first_picture(main, base_url) if base_url else ""
     # 5. block elements end with a line break so words from different paragraphs don't stick together
     for el in main.iter():
         if isinstance(el.tag, str) and el.tag in BLOCK_TAGS:
             el.tail = "\n" + (el.tail or "")
-    return normalize_text(main.text_content()), emphasis
+    return normalize_text(main.text_content()), emphasis, picture
 
 
 def extract_page(html, url, min_words=MIN_WORDS):
@@ -203,13 +243,17 @@ def extract_page(html, url, min_words=MIN_WORDS):
     ])
     language = (doc.get("lang") or doc.get("xml:lang") or "").split("-")[0].lower() or "unknown"
 
-    text, emphasis = _main_content(doc)
+    image = ""
+    for xp in IMAGE_METAS:              # read before cleaning: <head> is untouched by it
+        for value in doc.xpath(xp):
+            image = image or _usable_image(value, url)
+    text, emphasis, picture = _main_content(doc, base_url=url)
     if len(text.split()) < min_words:
         # Some themes (e.g. Read the Docs) put the article inside a wrapper whose class looks like
         # navigation ("wy-nav-content"). Try again, this time protecting the main area and its parents.
-        retry, retry_emphasis = _main_content(lxml.html.fromstring(html), protect_main=True)
+        retry, retry_emphasis, retry_picture = _main_content(lxml.html.fromstring(html), protect_main=True, base_url=url)
         if len(retry.split()) > len(text.split()):
-            text, emphasis = retry, retry_emphasis
+            text, emphasis, picture = retry, retry_emphasis, retry_picture
     word_count = len(text.split())
     if word_count < min_words:
         return None
@@ -223,4 +267,5 @@ def extract_page(html, url, min_words=MIN_WORDS):
         "word_count": word_count,
         "content_hash": content_hash(text),
         "emphasis": emphasis,
+        "image_url": (image or picture)[:1000],
     }

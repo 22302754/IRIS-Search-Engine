@@ -201,3 +201,12 @@ def test_sort_note_is_inside_the_results_heading(search_results):
     page = get_page("/results?q=web").get_data(as_text=True)
     heading = page[page.index('<section class="results-intro">'):page.index("</section>")]
     assert "Sorted by score, highest first" in heading
+
+
+def test_result_with_a_picture_shows_it_and_hides_it_if_it_fails(monkeypatch):
+    records = [{"id": 1, "title": "A", "url": "https://a.test", "snippet": "a", "score": 0.9, "image": "https://a.test/p.jpg"},
+               {"id": 2, "title": "B", "url": "https://b.test", "snippet": "b", "score": 0.5}]
+    monkeypatch.setitem(app.config, "SEARCH_PROVIDER", lambda query: records)
+    page = get_page("/results?q=x").get_data(as_text=True)
+    assert page.count('class="result-image"') == 1 and 'src="https://a.test/p.jpg"' in page
+    assert 'loading="lazy"' in page and "onerror=" in page

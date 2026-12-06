@@ -17,6 +17,7 @@ from ranker.explain import final_score, query_terms, title_share
 
 SNIPPET_WINDOW = 1500      # characters of page text sent for each result's snippet
 SNIPPET_LEAD = 400         # of which this many come before the first query word
+SHARED_IMAGE_LIMIT = 5     # a picture used by more pages than this is a logo: no picture is shown
 
 _SCORES_SQL = """
 WITH q(term, qtf) AS (SELECT * FROM unnest(%(terms)s::text[], %(qtfs)s::int[])),
@@ -42,6 +43,10 @@ WHERE pn.norm > 0 AND qn.norm > 0
 
 _DETAILS_SQL = """
 SELECT pg.id, pg.title, pg.url, pg.description, pg.site,
+       CASE WHEN coalesce(pg.image_url, '') = '' THEN NULL
+            -- the same picture on many pages is a site logo or a generic share image, not about this page
+            WHEN (SELECT count(*) FROM pages AS same WHERE same.image_url = pg.image_url) > %(shared)s THEN NULL
+            ELSE pg.image_url END AS image_url,
        substring(pg.text FROM greatest(coalesce(w.pos, 1) - %(lead)s, 1) FOR %(window)s) AS part,
        greatest(coalesce(w.pos, 1) - %(lead)s, 1) AS part_start,
        (SELECT json_object_agg(t.term, p.tf)
@@ -72,16 +77,17 @@ def search_page(connection, query, page=1, per_page=10, site=None):
             return total, []
 
         cursor.execute(_DETAILS_SQL, {"terms": list(terms), "ids": [row[0] for row in chosen],
-                                      "lead": SNIPPET_LEAD, "window": SNIPPET_WINDOW})
+                                      "lead": SNIPPET_LEAD, "window": SNIPPET_WINDOW,
+                                      "shared": SHARED_IMAGE_LIMIT})
         details = {row[0]: row for row in cursor.fetchall()}
 
     results = []
     for page_id, score, cosine in chosen:
         if page_id not in details:
             continue
-        _, title, url, description, page_site, part, part_start, matched = details[page_id]
+        _, title, url, description, page_site, image_url, part, part_start, matched = details[page_id]
         results.append({"id": page_id, "title": title or url, "url": url, "description": description,
                         "text_part": part or "", "part_is_cut": part_start > 1, "site": page_site,
                         "matched_terms": dict(sorted((matched or {}).items())), "score": float(score),
-                        "cosine": float(cosine)})
+                        "cosine": float(cosine), "image_url": image_url})
     return total, results

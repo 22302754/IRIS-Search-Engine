@@ -65,7 +65,7 @@
     {% else %}
       <section class="result-list" aria-label="Search results">
         {% for r in results %}
-        <article class="result">
+        <article class="result{% if r.image %} has-image{% endif %}">
           <span class="result-number">{{ "%02d"|format(loop.index + ((page - 1) * 10)) }}</span>
           <div class="result-body">
             <a class="result-title" href="{{ r.url }}">{{ r.title|highlight(query) }}</a>
@@ -83,7 +83,14 @@
               {% if r.id %}<a class="result-explain" href="{{ url_for('explain_page', q=query, id=r.id) }}">How was this ranked?</a>{% endif %}
             </div>
           </div>
+          {% if r.image %}
+          <a class="result-image" href="{{ r.url }}" tabindex="-1" aria-hidden="true">
+            <img src="{{ r.image }}" alt="" loading="lazy" referrerpolicy="no-referrer" decoding="async"
+                 onerror="this.closest('.result').classList.remove('has-image'); this.parentNode.remove();">
+          </a>
+          {% else %}
           <span class="result-arrow" aria-hidden="true">&nearr;</span>
+          {% endif %}
         </article>
         {% endfor %}
       </section>

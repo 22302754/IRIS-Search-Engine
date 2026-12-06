@@ -141,7 +141,8 @@ def test_start_page_is_simple_like_a_web_search_engine():
     assert 'action="/results"' in page and "data-history" in page
     assert "IRIS Search" in page and "Feeling Lucky" in page
     assert "<select" not in page and "All sites" not in page          # no site menu
-    assert "/how-it-works" in page and "/database" in page
+    assert "/how-it-works" in page and "/database" in page and "/history" in page
+    assert "Cyprus International University" not in page and "ENGI402" not in page
 
 
 def test_feeling_lucky_opens_the_first_result(search_results):
@@ -179,3 +180,14 @@ def test_failed_search_is_not_recorded(monkeypatch):
 def test_database_page_without_a_database_says_so(search_results):
     response = get_page("/database")
     assert response.status_code == 503 and b"The database is not reachable" in response.data
+
+
+def test_history_page_lists_the_searches_of_this_browser():
+    page = get_page("/history").get_data(as_text=True)
+    assert "Search history" in page and "data-history-page" in page and "Clear history" in page
+
+
+def test_sort_note_is_inside_the_results_heading(search_results):
+    page = get_page("/results?q=web").get_data(as_text=True)
+    heading = page[page.index('<section class="results-intro">'):page.index("</section>")]
+    assert "Sorted by score, highest first" in heading

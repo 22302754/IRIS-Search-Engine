@@ -33,20 +33,18 @@
       <div>
         <p class="eyebrow">INDEX / SEARCH RESULTS</p>
         <h1>Results for <span class="query-text">&quot;{{ query }}&quot;</span></h1>
+        {% if total %}<p class="sort-note">Sorted by score, highest first · score = cosine similarity + title bonus + formatting bonus ·
+          <a href="{{ url_for('how_it_works') }}">how scores work</a></p>{% endif %}
         {% if site %}<p class="site-filter">Only in <b>{{ site_labels[site] }}</b> · <a href="{{ url_for('results', q=query) }}">search all sites</a></p>{% endif %}
       </div>
       <p class="result-count">
         {% if search_error %}
           Search unavailable
         {% else %}
-          {{ total }} results <span>· {{ time_ms }} ms</span>
+          {{ total }} result{{ "" if total == 1 else "s" }} <span>· {{ time_ms }} ms</span>
         {% endif %}
       </p>
     </section>
-    {% if total %}
-    <p class="sort-note">Sorted by score, highest first. Score = cosine similarity + title bonus + formatting bonus ·
-      <a href="{{ url_for('how_it_works') }}">how scores work</a></p>
-    {% endif %}
 
     {% if total == 0 %}
       <div class="no-results">

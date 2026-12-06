@@ -7,7 +7,7 @@
   "use strict";
 
   var KEY = "iris-search-history";
-  var MAX = 20;
+  var MAX = 50;
 
   document.querySelectorAll("form.search-form").forEach(function (form) {
     form.addEventListener("keydown", function (event) {
@@ -122,6 +122,46 @@
     });
   });
 
+  /* The history page (/history): the whole list, with a button to remove one search. */
+  function renderPage() {
+    var ol = document.querySelector("[data-history-page]");
+    if (!ol) { return; }
+    var list = load();
+    ol.textContent = "";
+    list.forEach(function (entry, index) {
+      var li = document.createElement("li");
+      var number = document.createElement("span");
+      number.className = "history-number";
+      number.textContent = String(index + 1).padStart(2, "0");
+      var a = document.createElement("a");
+      var params = new URLSearchParams({ q: entry.q });
+      if (entry.site) { params.set("site", entry.site); }
+      a.href = "/results?" + params.toString();
+      a.textContent = entry.q;
+      var meta = document.createElement("span");
+      meta.className = "history-meta";
+      var bits = [];
+      if (typeof entry.total === "number") { bits.push(entry.total + (entry.total === 1 ? " result" : " results")); }
+      if (entry.at) { bits.push(new Date(entry.at).toLocaleString()); }
+      meta.textContent = bits.join(" · ");
+      var remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "history-remove";
+      remove.textContent = "Remove";
+      remove.setAttribute("aria-label", "Remove " + entry.q + " from the history");
+      remove.addEventListener("click", function () {
+        save(load().filter(function (e) { return !(e.q === entry.q && (e.site || "") === (entry.site || "")); }));
+        renderPage();
+      });
+      li.appendChild(number); li.appendChild(a); li.appendChild(meta); li.appendChild(remove);
+      ol.appendChild(li);
+    });
+    var empty = document.querySelector("[data-history-empty]");
+    if (empty) { empty.hidden = list.length > 0; }
+    var count = document.querySelector("[data-history-count]");
+    if (count) { count.textContent = list.length + (list.length === 1 ? " search" : " searches"); }
+  }
+
   var body = document.body;
   if (body.hasAttribute("data-record-query")) {
     var total = parseInt(body.getAttribute("data-record-total"), 10);
@@ -133,6 +173,7 @@
     button.addEventListener("click", function () {
       try { window.localStorage.removeItem(KEY); } catch (error) { /* storage off */ }
       render();
+      renderPage();
       var form = button.closest("form");
       var input = form ? form.querySelector("input[name=q]") : null;
       if (input) { input.focus(); }
@@ -140,4 +181,5 @@
   });
 
   render();
+  renderPage();
 }());

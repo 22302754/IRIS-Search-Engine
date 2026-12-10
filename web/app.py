@@ -36,6 +36,8 @@ PER_PAGE = 10
 SNIPPET_WORDS = 30          # words shown around the first query word
 SNIPPET_BEFORE = 10         # words kept before it
 
+SIS_SHORTCUT_QUERIES = {"sis", "ciu sis", "student information system", "ciu student information system"}
+
 
 class SearchBackendUnavailable(RuntimeError):
     pass
@@ -330,6 +332,8 @@ def results():
     query = request.args.get("q", "").strip()
     page = request.args.get("page", 1, type=int) or 1
     site = _site_param()
+    normalized_query = " ".join(query.casefold().split())
+    show_sis_shortcut = (not site or site == "ciu") and normalized_query in SIS_SHORTCUT_QUERIES
     search_error = False
 
     if query:
@@ -357,6 +361,7 @@ def results():
 
     payload.setdefault("site", site or None)
     response = render_template("results.html", **payload, search_error=search_error,
+                               show_sis_shortcut=show_sis_shortcut,
                                sites=SITE_LABELS, site_labels=SITE_LABELS)
     return response, 503 if search_error else 200
 

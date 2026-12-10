@@ -82,6 +82,33 @@ def test_results_show_real_result_fields(search_results):
     assert "0.9700" in html
 
 
+@pytest.mark.parametrize("query", ["sis", "%20SiS%20", "CIU+++SIS", "student+information+system"])
+def test_sis_shortcut_shows_above_ranked_results(query, search_results):
+    response = get_page(f"/results?q={query}")
+    html = response.get_data(as_text=True)
+    shortcut = '<a class="result-title" href="https://sis.ciu.edu.tr/">Student Information System (SIS)</a>'
+
+    assert response.status_code == 200
+    assert "25 results" in html
+    assert html.index(shortcut) < html.index('aria-label="Search results"')
+
+
+@pytest.mark.parametrize("query", ["thesis", "sis+login", "sis&site=wikipedia"])
+def test_sis_shortcut_stays_with_relevant_searches(query, search_results):
+    response = get_page(f"/results?q={query}")
+    assert response.status_code == 200
+    assert b'class="search-shortcut"' not in response.data
+
+
+def test_sis_shortcut_is_linked_when_search_index_is_unavailable(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    response = get_page("/results?q=sis")
+
+    assert response.status_code == 503
+    assert b'Search is unavailable' in response.data
+    assert b'href="https://sis.ciu.edu.tr/"' in response.data
+
+
 def test_first_page_has_ten_results(search_results):
     response = get_page("/results?q=crawler")
     html = response.get_data(as_text=True)

@@ -47,6 +47,13 @@
       </p>
     </section>
 
+    {% if show_sis_shortcut %}
+      <aside class="search-shortcut" aria-label="Official university link">
+        <p>Official CIU portal</p>
+        <a class="result-title" href="https://sis.ciu.edu.tr/">Student Information System (SIS)</a>
+      </aside>
+    {% endif %}
+
     {% if total == 0 %}
       <div class="no-results">
         <span class="empty-index" aria-hidden="true">0</span>

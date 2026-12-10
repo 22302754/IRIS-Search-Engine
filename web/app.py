@@ -1,6 +1,10 @@
+import json
 import math
 import os
 import re
+from datetime import date
+from functools import lru_cache
+from pathlib import Path
 from time import perf_counter
 
 from dotenv import load_dotenv
@@ -20,14 +24,14 @@ except ImportError:
     TITLE_BONUS, FORMAT_BONUS = 0.1, 0.05
 
 app = Flask(__name__)
+app.config["CIU_USE_PGVECTOR"] = os.environ.get("IRIS_CIU_PGVECTOR") == "1"
 
 
 @app.context_processor
 def static_version():
-    """asset_version changes whenever style.css or iris.js changes, so browsers load the new files at once
-    instead of a cached old copy (used as ?v= in the templates)."""
+    """Bust the browser cache when any of the versioned assets changes."""
     folder = os.path.join(app.root_path, "static")
-    stamps = [os.path.getmtime(os.path.join(folder, name)) for name in ("style.css", "iris.js")
+    stamps = [os.path.getmtime(os.path.join(folder, name)) for name in ("style.css", "ciu.css", "iris.js")
               if os.path.exists(os.path.join(folder, name))]
     return {"asset_version": int(max(stamps)) if stamps else 0}
 app.jinja_env.filters["highlight"] = lambda value, query: highlight(value, query)
@@ -35,9 +39,6 @@ app.jinja_env.filters["highlight"] = lambda value, query: highlight(value, query
 PER_PAGE = 10
 SNIPPET_WORDS = 30          # words shown around the first query word
 SNIPPET_BEFORE = 10         # words kept before it
-
-SIS_SHORTCUT_QUERIES = {"sis", "ciu sis", "student information system", "ciu student information system"}
-
 
 class SearchBackendUnavailable(RuntimeError):
     pass
@@ -261,34 +262,102 @@ def home():
     return render_template("start.html")
 
 
+@lru_cache(maxsize=1)
+def _campus_catalog():
+    from ranker.ciu_search import CampusIndex
+
+    path = Path(app.root_path).parent / "ranker" / "ciu_catalog.json"
+    catalog = json.loads(path.read_text(encoding="utf-8"))
+    return catalog, CampusIndex(catalog["documents"], catalog["concepts"])
+
+
+def _campus_vector_scores(query_vector, document_vectors):
+    from ranker.ciu_search import pgvector_scores
+
+    try:
+        return _with_connection(lambda connection: pgvector_scores(connection, query_vector, document_vectors))
+    except SearchBackendUnavailable:
+        return None  # The same vectors are scored locally if the database or extension is unavailable.
+
+
+def _campus_search(query, index):
+    backend = _campus_vector_scores if app.config["CIU_USE_PGVECTOR"] else None
+    return index.search(query[:160], similarity_backend=backend)
+
+
+@app.get("/ciu")
+def ciu_search():
+    catalog, index = _campus_catalog()
+    query = request.args.get("q", "").strip()[:160]
+    filters = {"all": "All", "service": "Services", "date": "Dates", "guide": "Guides"}
+    kind = request.args.get("kind", "all")
+    if kind not in filters:
+        kind = "all"
+    result = _campus_search(query, index) if query else None
+    hits = [] if result is None else [
+        hit for hit in result.hits if kind == "all" or hit.document["kind"] == kind
+    ]
+    today = date.today().isoformat()
+    featured_services = [document for document in catalog["documents"] if document["kind"] == "service"]
+    featured_dates = sorted(
+        (document for document in catalog["documents"]
+         if document["kind"] == "date" and document["ends_on"] >= today),
+        key=lambda document: document["ends_on"],
+    )[:3]
+    return render_template(
+        "ciu.html", query=query, kind=kind, filters=filters, result=result, hits=hits,
+        featured_services=featured_services, featured_dates=featured_dates,
+        calendar_checked=catalog["calendar_checked"], today=today,
+    )
+
+
 _SUGGEST_CACHE = {}
+
+
+def _web_suggestions(typed):
+    from ranker.suggest import rank_suggestions, suggest
+
+    provider = app.config.get("SEARCH_PROVIDER")
+    if provider is not None:
+        titles = [r.get("title", "") for r in provider(typed)]
+        return rank_suggestions(titles, typed)
+
+    key = typed.lower()
+    cached = _SUGGEST_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    def work(connection):
+        with connection.cursor() as cursor:
+            return suggest(cursor, typed)
+
+    found = _with_connection(work)
+    if len(_SUGGEST_CACHE) > 2000:
+        _SUGGEST_CACHE.clear()
+    _SUGGEST_CACHE[key] = found
+    return found
 
 
 @app.route("/suggest")
 def suggest_api():
-    """Suggestions while typing: page titles that contain the typed letters (ranker/suggest.py)."""
-    from ranker.suggest import rank_suggestions, suggest
+    """Suggest matching campus titles and titles from the general web index."""
+    from ranker.suggest import MAX_SUGGESTIONS
 
     typed = request.args.get("q", "").strip()[:80]
     if len(typed) < 2:
         return jsonify({"q": typed, "suggestions": []})
-    provider = app.config.get("SEARCH_PROVIDER")
-    if provider is not None:                   # tests without a database: titles of the provider's results
-        titles = [r.get("title", "") for r in provider(typed)]
-        return jsonify({"q": typed, "suggestions": rank_suggestions(titles, typed)})
-    key = typed.lower()
-    if key not in _SUGGEST_CACHE:
-        def work(connection):
-            with connection.cursor() as cursor:
-                return suggest(cursor, typed)
-        try:
-            found = _with_connection(work)
-        except SearchBackendUnavailable:
-            return jsonify({"q": typed, "suggestions": []}), 503
-        if len(_SUGGEST_CACHE) > 2000:
-            _SUGGEST_CACHE.clear()
-        _SUGGEST_CACHE[key] = found
-    return jsonify({"q": typed, "suggestions": _SUGGEST_CACHE[key]})
+
+    _, campus = _campus_catalog()
+    campus_titles = campus.suggest(typed, MAX_SUGGESTIONS)
+    try:
+        web_titles = _web_suggestions(typed)
+    except SearchBackendUnavailable:
+        return jsonify({"q": typed, "suggestions": campus_titles}), 200 if campus_titles else 503
+
+    suggestions = {title.casefold(): title for title in campus_titles}
+    for title in web_titles:
+        suggestions.setdefault(title.casefold(), title)
+    return jsonify({"q": typed, "suggestions": list(suggestions.values())[:MAX_SUGGESTIONS]})
 
 
 @app.route("/history")
@@ -337,9 +406,17 @@ def results():
     query = request.args.get("q", "").strip()
     page = request.args.get("page", 1, type=int) or 1
     site = _site_param()
-    normalized_query = " ".join(query.casefold().split())
-    show_sis_shortcut = (not site or site == "ciu") and normalized_query in SIS_SHORTCUT_QUERIES
     search_error = False
+    campus_hits = []
+    campus_correction = None
+    calendar_checked = None
+    if query and (not site or site == "ciu"):
+        catalog, index = _campus_catalog()
+        campus_result = _campus_search(query, index)
+        # A partial word overlap alone is useful in CIU Search, but too broad for Web search.
+        campus_hits = [hit for hit in campus_result.hits if hit.match != "keyword"]
+        campus_correction = campus_result.correction
+        calendar_checked = catalog["calendar_checked"]
 
     if query:
         try:
@@ -366,9 +443,10 @@ def results():
 
     payload.setdefault("site", site or None)
     response = render_template("results.html", **payload, search_error=search_error,
-                               show_sis_shortcut=show_sis_shortcut,
+                               campus_hits=campus_hits, campus_correction=campus_correction,
+                               calendar_checked=calendar_checked, today=date.today().isoformat(),
                                sites=SITE_LABELS, site_labels=SITE_LABELS)
-    return response, 503 if search_error else 200
+    return response, 503 if search_error and not campus_hits else 200
 
 
 @app.route("/search")

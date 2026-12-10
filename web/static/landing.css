@@ -51,6 +51,13 @@
   letter-spacing: -.04em;
 }
 
+.landing-header nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: .35rem 1.25rem;
+}
+
 .landing-header a {
   font-size: .9375rem;
   font-weight: 650;

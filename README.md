@@ -40,8 +40,9 @@ The names, table columns and JSON format that connect the modules are fixed in
 | Page | What it shows |
 | --- | --- |
 | Welcome (`/`) | An introduction to IRIS and a link to start searching |
-| Search engine (`/search-engine`) | The IRIS search box with recent searches and title suggestions as you type |
-| Results | 10 results per page, sorted by score (highest first): title, address, snippet with the query words in **bold**, score, site, and a picture of the page when it has one |
+| Search engine (`/search-engine`) | The IRIS search box with recent searches and suggestions from campus links and indexed pages |
+| CIU Search (`/ciu`) | Official student links, sourced academic dates and multilingual campus search |
+| Results | Relevant official CIU links or dates above the ranked web results, with up to 10 web results per page |
 | *How was this ranked?* | Every number behind one result's score: TF, DF, IDF, cosine similarity, title bonus and formatting bonus |
 | [Search history](https://iris-search-re83.onrender.com/history) | Every search made in this browser; click one to see its results again. Kept only in the browser |
 | [How results are sorted](https://iris-search-re83.onrender.com/how-it-works) | Crawl → index → rank, and the score formula |
@@ -52,6 +53,20 @@ address, the exact one first.
 
 **Score** = cosine similarity (TF-IDF) + 0.1 × query words in the title + 0.05 × query words the page writes in bold,
 italic, underline or a sub-heading. Only pages that contain every query word are shown.
+
+### CIU Search preview
+
+Start Flask as usual, then try these queries in the main search box or on `/ciu`. Try `SIS` for a direct portal link, `موعد التسجيل`
+or `kayıt tarihleri` for the same registration date card, `modle` for spelling correction,
+and `add subjects to my schedule` for a meaning match. Web search shows strong CIU matches
+above its ranked results. The cards use links and facts checked against public CIU sources.
+In the main search box, type `mo` for the CIU Moodle suggestion. Campus suggestions work even when PostgreSQL is offline.
+
+The preview blends TF-IDF scores with cosine similarity on a small campus vocabulary.
+It runs locally without PostgreSQL. With a database that already has pgvector enabled,
+`IRIS_CIU_PGVECTOR=1` uses that database for cosine similarity and falls back to local
+scoring if the query fails. See `tests/test_ciu_web.py` for 30 expected-result checks.
+Use a separate set of real student queries for any comparison with Google.
 
 ## Status
 

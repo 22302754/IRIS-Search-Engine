@@ -1,0 +1,22 @@
+{% set match_labels = {"direct": "Direct match", "hybrid": "Words + meaning", "keyword": "Keyword match", "concept": "Meaning match"} %}
+{% macro campus_card(document, match=none) %}
+  <article class="ciu-card{% if document.kind == 'date' %} ciu-card-date{% endif %}" data-result-id="{{ document.id }}">
+    <div class="ciu-card-meta">
+      <span>{{ {"service": "Official service", "date": "Academic date", "guide": "Official guide"}[document.kind] }}</span>
+      {% if match %}<span class="ciu-match">{{ match_labels[match] }}</span>{% endif %}
+    </div>
+    <h3><a href="{{ document.url }}">{{ document.title }}</a></h3>
+    {% if document.date_label %}
+      <p class="ciu-date-value">{{ document.date_label }}</p>
+      <p class="ciu-date-context">
+        {{ document.period }}{% if document.ends_on < today %} · Past date{% endif %}
+      </p>
+    {% endif %}
+    <p class="ciu-card-summary">{{ document.summary }}</p>
+    {% if document.date_label %}
+      <p class="ciu-source"><a href="{{ document.source_url }}">CIU Academic Calendar</a> · Checked {{ calendar_checked }}</p>
+    {% elif document.source_url != document.url %}
+      <p class="ciu-source"><a href="{{ document.source_url }}">Verify on the CIU IT site</a></p>
+    {% endif %}
+  </article>
+{% endmacro %}

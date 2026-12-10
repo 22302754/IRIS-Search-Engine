@@ -27,10 +27,17 @@ def search_results(monkeypatch):
     return records
 
 
-def test_search_page_loads():
+def test_landing_page_links_to_search():
     response = get_page("/")
     assert response.status_code == 200
-    assert b"IRIS" in response.data
+    assert b'<a class="landing-cta" href="/search-engine">Start searching</a>' in response.data
+
+
+def test_search_page_loads():
+    response = get_page("/search-engine")
+    assert response.status_code == 200
+    assert b'<form action="/results"' in response.data
+    assert b'name="q"' in response.data
 
 
 def test_search_api_returns_contract_fields(search_results):
@@ -80,6 +87,51 @@ def test_results_show_real_result_fields(search_results):
     assert "https://example.com/page-1" in html
     assert "Snippet for result 1." in html
     assert "0.9700" in html
+    assert 'aria-label="Official CIU results"' not in html
+
+
+@pytest.mark.parametrize("query", ["sis", "%20SiS%20", "CIU+++SIS", "student+information+system", "sis+login"])
+def test_sis_card_shows_above_ranked_results(query, search_results):
+    response = get_page(f"/results?q={query}")
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    campus_start = html.index('aria-label="Official CIU results"')
+    organic_start = html.index('aria-label="Search results"')
+
+    assert "25 results" in html
+    assert campus_start < organic_start
+    assert 'data-result-id="sis"' in html[campus_start:organic_start]
+    assert 'href="https://sis.ciu.edu.tr/"' in html[campus_start:organic_start]
+    assert html.count('class="result"') == 10
+    assert html.index('href="https://example.com/page-1"') < html.index('href="https://example.com/page-2"')
+
+
+@pytest.mark.parametrize("query", ["thesis", "course", "sis&site=wikipedia"])
+def test_ciu_cards_stay_with_strong_campus_searches(query, search_results):
+    response = get_page(f"/results?q={query}")
+    assert response.status_code == 200
+    assert b'aria-label="Official CIU results"' not in response.data
+
+
+def test_sis_card_is_linked_when_search_index_is_unavailable(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    response = get_page("/results?q=sis")
+
+    assert response.status_code == 200
+    assert b'The general web index is offline' in response.data
+    assert b'aria-label="Official CIU results"' in response.data
+    assert b'href="https://sis.ciu.edu.tr/"' in response.data
+
+
+def test_ciu_alias_keeps_the_json_search_contract(search_results):
+    response = get_page("/search?q=sis")
+    payload = response.get_json()
+
+    assert response.status_code == 200
+    assert set(payload) == {"query", "site", "total", "page", "per_page", "time_ms", "results"}
+    assert payload["site"] is None
+    assert payload["total"] == 25
+    assert payload["results"] == search_results[:10]
 
 
 def test_first_page_has_ten_results(search_results):
@@ -120,6 +172,7 @@ def test_results_show_backend_unavailable_state(monkeypatch):
     response = get_page("/results?q=crawler")
     assert response.status_code == 503
     assert b"Search is unavailable" in response.data
+    assert b'aria-label="Official CIU results"' not in response.data
 
 def test_very_long_query_is_answered(search_results):
     query = " ".join(["crawler"] * 500)                     # about 4,000 characters
@@ -136,8 +189,8 @@ def test_special_characters_in_the_query_are_escaped(search_results):
 
 
 # ------------------------------------------------------------------ supervisor's changes (December 2026)
-def test_start_page_is_simple_like_a_web_search_engine():
-    page = get_page("/").get_data(as_text=True)
+def test_search_page_is_simple_like_a_web_search_engine():
+    page = get_page("/search-engine").get_data(as_text=True)
     assert 'action="/results"' in page and "data-history" in page
     assert "IRIS Search" in page and "Feeling Lucky" not in page
     assert "<select" not in page and "All sites" not in page          # no site menu

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Search official Cyprus International University services, academic dates and guides in IRIS.">
+  <title>CIU Search · IRIS</title>
+  <link rel="icon" href="{{ url_for('static', filename='iris-logo.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='ciu.css', v=asset_version) }}">
+</head>
+<body class="ciu-view">
+  {% from "_ciu_card.html" import campus_card with context %}
+
+  <header class="ciu-top">
+    <div class="ciu-shell ciu-top-inner">
+      <a class="ciu-brand" href="{{ url_for('landing') }}" aria-label="IRIS welcome page">
+        <img src="{{ url_for('static', filename='iris-logo.svg') }}" width="38" height="38" alt="">
+        IRIS
+      </a>
+      <nav aria-label="IRIS navigation">
+        <a href="{{ url_for('home') }}">Web search</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="ciu-hero" aria-labelledby="ciu-title">
+      <div class="ciu-shell">
+        <h1 id="ciu-title"><a href="{{ url_for('ciu_search') }}">CIU Search</a></h1>
+        <p>Find official university services, academic dates and student guides.</p>
+        <form action="{{ url_for('ciu_search') }}" method="get" role="search" class="ciu-form">
+          <label for="ciu-query" class="ciu-sr-only">Search CIU services, dates and guides</label>
+          <input id="ciu-query" type="search" name="q" value="{{ query }}" dir="auto" maxlength="160" placeholder="Search in Arabic, English or Turkish" required>
+          <button type="submit">Search</button>
+        </form>
+        <nav class="ciu-examples" aria-label="Example searches">
+          <span>Try</span>
+          <a href="{{ url_for('ciu_search', q='sis') }}"><bdi>SIS</bdi></a>
+          <a href="{{ url_for('ciu_search', q='موعد التسجيل') }}"><bdi lang="ar">موعد التسجيل</bdi></a>
+          <a href="{{ url_for('ciu_search', q='ders materyalleri') }}"><bdi lang="tr">ders materyalleri</bdi></a>
+          <a href="{{ url_for('ciu_search', q='modle') }}"><bdi>modle</bdi></a>
+        </nav>
+      </div>
+    </section>
+
+    <div class="ciu-shell ciu-content">
+      {% if query %}
+        <section aria-labelledby="ciu-results-title">
+          <div class="ciu-heading-row">
+            <h2 id="ciu-results-title">Results for <bdi>{{ query }}</bdi></h2>
+            <p>{{ hits|length }} result{{ "" if hits|length == 1 else "s" }}</p>
+          </div>
+          <nav class="ciu-filters" aria-label="Filter results">
+            {% for value, label in filters.items() %}
+              <a href="{{ url_for('ciu_search', q=query, kind=value) }}"{% if kind == value %} aria-current="true"{% endif %}>{{ label }}</a>
+            {% endfor %}
+          </nav>
+          {% if result.correction %}
+            <p class="ciu-correction">Showing results for <strong><bdi>{{ result.correction }}</bdi></strong>.</p>
+          {% endif %}
+          {% if hits %}
+            <div class="ciu-results">
+              {% for hit in hits %}{{ campus_card(hit.document, hit.match) }}{% endfor %}
+            </div>
+          {% else %}
+            <p class="ciu-empty">No matches in the CIU catalog. Try the service name or pick a different filter.</p>
+          {% endif %}
+        </section>
+      {% else %}
+        <section aria-labelledby="ciu-services-title">
+          <h2 id="ciu-services-title">Student services</h2>
+          <div class="ciu-grid">
+            {% for document in featured_services %}{{ campus_card(document) }}{% endfor %}
+          </div>
+        </section>
+        <section aria-labelledby="ciu-dates-title">
+          <div class="ciu-heading-row">
+            <h2 id="ciu-dates-title">Upcoming academic dates</h2>
+            <a href="https://ciu.edu.tr/en/study/academic-calendar">Full CIU calendar</a>
+          </div>
+          {% if featured_dates %}
+            <div class="ciu-grid">
+              {% for document in featured_dates %}{{ campus_card(document) }}{% endfor %}
+            </div>
+          {% else %}
+            <p class="ciu-empty">Check the full CIU calendar for the latest dates.</p>
+          {% endif %}
+        </section>
+      {% endif %}
+      <details class="ciu-method">
+        <summary>How CIU Search matches queries</summary>
+        <p>Known service names lead to official links. Other searches combine word matches with related terms in the campus vocabulary. Dates link back to CIU’s calendar.</p>
+      </details>
+    </div>
+  </main>
+</body>
+</html>

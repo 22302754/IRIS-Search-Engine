@@ -6,6 +6,7 @@
   <title>IRIS Results</title>
   <link rel="icon" href="{{ url_for('static', filename='iris-logo.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=asset_version) }}">
+  {% if campus_hits %}<link rel="stylesheet" href="{{ url_for('static', filename='ciu.css', v=asset_version) }}">{% endif %}
 </head>
 <body class="results-view"{% if query and not search_error %} data-record-query="{{ query }}" data-record-site="{{ site or '' }}" data-record-label="{{ site_labels[site] if site else '' }}" data-record-total="{{ total }}"{% endif %}>
   <header class="site-header results-header">
@@ -32,22 +33,43 @@
     <section class="results-intro">
       <div>
         <p class="eyebrow">INDEX / SEARCH RESULTS</p>
-        <h1>Results for <span class="query-text">&quot;{{ query }}&quot;</span></h1>
+        <h1>Results for <bdi class="query-text">&quot;{{ query }}&quot;</bdi></h1>
         {% if total and results and results[0].match == "address" %}<p class="sort-note">This is a web address: these are the crawled pages at it, the exact address first.</p>
         {% elif total %}<p class="sort-note">Sorted by score, highest first · score = cosine similarity + title bonus + formatting bonus ·
           <a href="{{ url_for('how_it_works') }}">how scores work</a></p>{% endif %}
         {% if site %}<p class="site-filter">Only in <b>{{ site_labels[site] }}</b> · <a href="{{ url_for('results', q=query) }}">search all sites</a></p>{% endif %}
       </div>
       <p class="result-count">
-        {% if search_error %}
+        {% if search_error and campus_hits %}
+          {{ campus_hits|length }} official link{{ "" if campus_hits|length == 1 else "s" }}
+        {% elif search_error %}
           Search unavailable
         {% else %}
-          {{ total }} result{{ "" if total == 1 else "s" }} <span>· {{ time_ms }} ms</span>
+          {{ total }} result{{ "" if total == 1 else "s" }}{% if campus_hits %} from the web index{% endif %} <span>· {{ time_ms }} ms</span>
         {% endif %}
       </p>
     </section>
 
+    {% if campus_hits %}
+      {% from "_ciu_card.html" import campus_card with context %}
+      <section class="ciu-web-panel" aria-label="Official CIU results">
+        <h2>Official CIU results</h2>
+        {% if campus_correction %}
+          <p class="ciu-correction">Showing CIU matches for <strong><bdi>{{ campus_correction }}</bdi></strong>.</p>
+        {% endif %}
+        <div class="ciu-results">
+          {% for hit in campus_hits %}{{ campus_card(hit.document, hit.match) }}{% endfor %}
+        </div>
+      </section>
+    {% endif %}
+
     {% if total == 0 %}
+      {% if campus_hits %}
+        <p class="ciu-web-status">
+          {% if search_error %}The general web index is offline. The official links above are still available.
+          {% else %}The general web index found no additional results.{% endif %}
+        </p>
+      {% else %}
       <div class="no-results">
         <span class="empty-index" aria-hidden="true">0</span>
         <div>
@@ -63,6 +85,7 @@
           {% endif %}
         </div>
       </div>
+      {% endif %}
     {% else %}
       <section class="result-list" aria-label="Search results">
         {% for r in results %}

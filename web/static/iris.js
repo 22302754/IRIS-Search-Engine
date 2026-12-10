@@ -3,8 +3,8 @@
    2. Search history: every search is kept in this browser only (localStorage, newest first, no duplicates).
       Clicking one shows its results again; /history lists them all. Nothing about it is sent to the server,
       and the page still works when the browser blocks storage.
-   3. Suggestions while typing, like a web search engine: under the box appear the matching past searches and the
-      closest page titles of the collection (GET /suggest). Arrow keys move, Enter or a click searches, Escape closes. */
+   3. Suggestions while typing combine matching past searches and titles (GET /suggest).
+      Arrow keys move, Enter or a click searches, Escape closes. */
 (function () {
   "use strict";
 
@@ -106,7 +106,7 @@
     return li;
   }
 
-  var suggestCache = {};
+  var suggestCache = Object.create(null);
 
   function render(box) {
     var boxes = box ? [box] : Array.prototype.slice.call(document.querySelectorAll("[data-history]"));
@@ -122,7 +122,7 @@
       var foot = box.querySelector(".history-foot");
       ul.textContent = "";
 
-      var shown = {};
+      var shown = Object.create(null);
       var past = list.filter(function (e) { return !typed || e.q.toLowerCase().indexOf(typed) !== -1; })
                      .slice(0, typed ? 3 : 8);
       past.forEach(function (entry) {
@@ -142,12 +142,16 @@
     });
   }
 
-  function fetchSuggestions(box, typed) {
+  function fetchSuggestions(box, input, typed) {
     if (typed.length < 2 || suggestCache[typed] || !window.fetch) { render(box); return; }
     fetch("/suggest?q=" + encodeURIComponent(typed))
-      .then(function (response) { return response.ok ? response.json() : { suggestions: [] }; })
-      .then(function (data) { suggestCache[typed] = data.suggestions || []; render(box); })
-      .catch(function () { suggestCache[typed] = []; });
+      .then(function (response) { return response.ok ? response.json() : null; })
+      .then(function (data) {
+        if (!data) { return; }
+        suggestCache[typed] = data.suggestions || [];
+        if (document.activeElement === input && input.value.trim().toLowerCase() === typed) { render(box); }
+      })
+      .catch(function () { /* Keep history visible and retry on future input. */ });
   }
 
   document.querySelectorAll("[data-history]").forEach(function (box) {
@@ -163,7 +167,7 @@
       open();
       clearTimeout(timer);
       var typed = input.value.trim().toLowerCase();
-      timer = setTimeout(function () { fetchSuggestions(box, typed); }, 150);   // not on every key
+      timer = setTimeout(function () { fetchSuggestions(box, input, typed); }, 150);   // not on every key
     });
     input.addEventListener("keydown", function (event) {
       var items = box.querySelectorAll("a.history-item");

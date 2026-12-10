@@ -1,0 +1,140 @@
+{
+  "calendar_checked": "10 December 2026",
+  "concepts": {
+    "sis": ["student portal", "check my grades", "view my grades", "my class timetable", "بوابة الطالب", "علاماتي", "جدولي الدراسي", "öğrenci portalı", "notlarım"],
+    "moodle": ["course materials", "lecture slides", "assignment submission", "ders materyalleri", "ders notları", "ödev yükleme", "محاضراتي", "ملفات المحاضرات", "وين ألاقي المحاضرات"],
+    "webmail": ["campus inbox", "check my university email", "university inbox", "student inbox", "ايميل الجامعة", "بريد الجامعة", "üniversite e postam", "öğrenci e posta"],
+    "calendar": ["semester calendar", "academic calendar", "التقويم الجامعي", "التقويم الأكاديمي", "akademik takvim"],
+    "registration_dates": ["when can i enrol", "when can i enroll", "registration dates", "when is course registration", "موعد التسجيل", "متى بفتح التسجيل", "متى بقدر أسجل المواد", "kayıt tarihleri", "ders kaydı ne zaman"],
+    "final_exams": ["when are finals", "final exam dates", "موعد الفاينل", "متى الفاينل", "مواعيد الامتحانات النهائية", "final sınavları ne zaman"],
+    "final_grades": ["when do marks come out", "when are grades released", "متى بتنزل العلامات", "موعد صدور العلامات", "notlar ne zaman açıklanacak"],
+    "add_drop": ["last day to switch classes", "add drop deadline", "آخر موعد لحذف مادة", "موعد السحب والإضافة", "ders ekleme bırakma son gün"],
+    "course_registration": ["add subjects to my schedule", "choose my modules", "how do i add a class", "how do i register for courses", "كيف بدي أضيف مادة", "كيف أضيف مادة", "كيف أنزل مواد", "كيف اسجل مواد", "dersleri nasıl seçerim", "ders kaydı nasıl yapılır"],
+    "fees": ["cost of attendance", "how much is tuition", "funding for international students", "كم بدفع للجامعة", "رسوم الجامعة", "منحة دراسية", "okul ücreti", "öğrenim ücreti", "burs olanakları"],
+    "computer_engineering": ["computer engineering degree", "computer engineering study plan", "خطة هندسة الحاسوب", "هندسة الحاسوب", "bilgisayar mühendisliği bölümü", "bilgisayar mühendisliği ders planı"]
+  },
+  "documents": [
+    {
+      "id": "sis",
+      "kind": "service",
+      "title": "Student Information System (SIS)",
+      "summary": "Open the student portal to manage courses, check your timetable and view your grades.",
+      "url": "https://sis.ciu.edu.tr/",
+      "source_url": "https://ciu.edu.tr/en/about-us/leadership/administrative-units/computer-center-directorate/frequently-asked-questions",
+      "aliases": ["sis", "ciu sis", "student information system", "ciu student information system", "sis login", "sis.ciu.edu.tr", "https://sis.ciu.edu.tr/", "نظام الطلاب", "نظام معلومات الطلاب", "öğrenci bilgi sistemi", "sis giriş"],
+      "concepts": ["sis"]
+    },
+    {
+      "id": "moodle",
+      "kind": "service",
+      "title": "CIU Moodle",
+      "summary": "Open the course portal for class materials, announcements and assignments.",
+      "url": "https://moodle.ciu.edu.tr/",
+      "source_url": "https://ciu.edu.tr/en/about-us/leadership/administrative-units/computer-center-directorate/frequently-asked-questions",
+      "aliases": ["moodle", "ciu moodle", "moodle login", "moodle.ciu.edu.tr", "https://moodle.ciu.edu.tr/", "مودل", "مودل الجامعة", "moodle giriş"],
+      "concepts": ["moodle"]
+    },
+    {
+      "id": "student-webmail",
+      "kind": "service",
+      "title": "Student Webmail",
+      "summary": "Open the CIU email portal for students with your CIU-NET account.",
+      "url": "https://student.ciu.edu.tr/",
+      "source_url": "https://ciu.edu.tr/en/about-us/leadership/administrative-units/computer-center-directorate/frequently-asked-questions",
+      "aliases": ["webmail", "student email", "student webmail", "student.ciu.edu.tr", "https://student.ciu.edu.tr/", "ايميل الطالب", "البريد الجامعي", "öğrenci e postası"],
+      "concepts": ["webmail"]
+    },
+    {
+      "id": "academic-calendar",
+      "kind": "guide",
+      "title": "Academic Calendar",
+      "summary": "See the full university calendar, including the general, graduate and Faculty of Medicine schedules.",
+      "url": "https://ciu.edu.tr/en/study/academic-calendar",
+      "source_url": "https://ciu.edu.tr/en/study/academic-calendar",
+      "aliases": ["academic calendar", "calendar", "التقويم الأكاديمي", "التقويم الجامعي", "akademik takvim"],
+      "concepts": ["calendar"]
+    },
+    {
+      "id": "spring-registration",
+      "kind": "date",
+      "title": "Spring course registration",
+      "summary": "Regular course registration for the spring term. Check the calendar for late registration and program-specific schedules.",
+      "date_label": "1–5 February 2027",
+      "period": "General calendar · Spring 2027",
+      "ends_on": "2027-02-05",
+      "url": "https://ciu.edu.tr/en/study/academic-calendar",
+      "source_url": "https://ciu.edu.tr/en/study/academic-calendar",
+      "aliases": ["registration dates", "spring registration", "موعد التسجيل", "متى التسجيل", "تاريخ تسجيل المواد", "kayıt tarihleri", "bahar ders kaydı"],
+      "concepts": ["registration_dates"]
+    },
+    {
+      "id": "fall-finals",
+      "kind": "date",
+      "title": "Fall final exams",
+      "summary": "The general fall exam window. Check your timetable for individual exam times.",
+      "date_label": "4–15 January 2027",
+      "period": "General calendar · Fall 2026–27",
+      "ends_on": "2027-01-15",
+      "url": "https://ciu.edu.tr/en/study/academic-calendar",
+      "source_url": "https://ciu.edu.tr/en/study/academic-calendar",
+      "aliases": ["fall finals", "final exams", "final exam dates", "موعد الامتحانات النهائية", "امتحانات الفاينل", "final sınav tarihleri"],
+      "concepts": ["final_exams"]
+    },
+    {
+      "id": "fall-grades",
+      "kind": "date",
+      "title": "Fall final grades announcement",
+      "summary": "The general calendar’s announcement date for fall term grades. Open SIS to view your grades.",
+      "date_label": "20 January 2027",
+      "period": "General calendar · Fall 2026–27",
+      "ends_on": "2027-01-20",
+      "url": "https://ciu.edu.tr/en/study/academic-calendar",
+      "source_url": "https://ciu.edu.tr/en/study/academic-calendar",
+      "aliases": ["fall grades date", "final grades announcement", "موعد نشر العلامات", "نتائج الفصل الخريفي", "final notları açıklama tarihi"],
+      "concepts": ["final_grades"]
+    },
+    {
+      "id": "spring-add-drop",
+      "kind": "date",
+      "title": "Spring add/drop deadline",
+      "summary": "The last day to add or drop a course in the general spring calendar.",
+      "date_label": "26 February 2027",
+      "period": "General calendar · Spring 2027",
+      "ends_on": "2027-02-26",
+      "url": "https://ciu.edu.tr/en/study/academic-calendar",
+      "source_url": "https://ciu.edu.tr/en/study/academic-calendar",
+      "aliases": ["add drop deadline", "spring add drop", "موعد السحب والإضافة", "اخر موعد اضافة مادة", "ders ekleme bırakma"],
+      "concepts": ["add_drop"]
+    },
+    {
+      "id": "course-registration",
+      "kind": "guide",
+      "title": "Course registration help",
+      "summary": "Use SIS to select courses and check with the Registrar’s Office about registration, course changes and records.",
+      "url": "https://ciu.edu.tr/en/about-us/leadership/administrative-units/registrars-office-directorate",
+      "source_url": "https://ciu.edu.tr/en/about-us/leadership/administrative-units/registrars-office-directorate",
+      "aliases": ["course registration help", "registrar", "registrar office", "دليل تسجيل المواد", "مسجل الجامعة", "ders kayıt rehberi"],
+      "concepts": ["course_registration"]
+    },
+    {
+      "id": "fees-scholarships",
+      "kind": "guide",
+      "title": "International fees and scholarships",
+      "summary": "Read CIU’s published information about international tuition and undergraduate scholarship options.",
+      "url": "https://ciu.edu.tr/en/become-student/international/fees-and-scholarships",
+      "source_url": "https://ciu.edu.tr/en/become-student/international/fees-and-scholarships",
+      "aliases": ["tuition fees", "scholarships", "fees and scholarships", "الرسوم والمنح", "منح الجامعة", "ücretler ve burslar"],
+      "concepts": ["fees"]
+    },
+    {
+      "id": "computer-engineering",
+      "kind": "guide",
+      "title": "Computer Engineering",
+      "summary": "See the official undergraduate Computer Engineering program overview and curriculum.",
+      "url": "https://ciu.edu.tr/en/programs/undergraduate/computer-engineering",
+      "source_url": "https://ciu.edu.tr/en/programs/undergraduate/computer-engineering",
+      "aliases": ["computer engineering", "computer engineering curriculum", "هندسة الحاسوب", "تخصص هندسة الكمبيوتر", "bilgisayar mühendisliği"],
+      "concepts": ["computer_engineering"]
+    }
+  ]
+}

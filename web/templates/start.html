@@ -9,7 +9,8 @@
 </head>
 <body class="home-view">
   <header class="home-top">
-    <nav class="site-links" aria-label="Search history">
+    <nav class="site-links" aria-label="IRIS navigation">
+      <a href="{{ url_for('ciu_search') }}">CIU Search</a>
       <a class="history-link" href="{{ url_for('history_page') }}">{% include "_icon_history.html" %}Search history</a>
     </nav>
   </header>

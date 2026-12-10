@@ -27,10 +27,17 @@ def search_results(monkeypatch):
     return records
 
 
-def test_search_page_loads():
+def test_landing_page_links_to_search():
     response = get_page("/")
     assert response.status_code == 200
-    assert b"IRIS" in response.data
+    assert b'<a class="landing-cta" href="/search-engine">Start searching</a>' in response.data
+
+
+def test_search_page_loads():
+    response = get_page("/search-engine")
+    assert response.status_code == 200
+    assert b'<form action="/results"' in response.data
+    assert b'name="q"' in response.data
 
 
 def test_search_api_returns_contract_fields(search_results):
@@ -136,8 +143,8 @@ def test_special_characters_in_the_query_are_escaped(search_results):
 
 
 # ------------------------------------------------------------------ supervisor's changes (December 2026)
-def test_start_page_is_simple_like_a_web_search_engine():
-    page = get_page("/").get_data(as_text=True)
+def test_search_page_is_simple_like_a_web_search_engine():
+    page = get_page("/search-engine").get_data(as_text=True)
     assert 'action="/results"' in page and "data-history" in page
     assert "IRIS Search" in page and "Feeling Lucky" not in page
     assert "<select" not in page and "All sites" not in page          # no site menu

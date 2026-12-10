@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="IRIS searches selected websites and explains how each result is ranked.">
+  <title>Welcome to IRIS</title>
+  <link rel="icon" href="{{ url_for('static', filename='iris-logo.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='landing.css') }}">
+</head>
+<body class="landing">
+  <header class="landing-header">
+    <div class="landing-brand">
+      <img src="{{ url_for('static', filename='iris-logo.svg') }}" alt="" width="44" height="44">
+      <span>IRIS</span>
+    </div>
+    <nav aria-label="About IRIS">
+      <a href="{{ url_for('how_it_works') }}">How it works</a>
+    </nav>
+  </header>
+
+  <main class="landing-main">
+    <div class="landing-intro">
+      <h1>Search with <span>IRIS.</span></h1>
+      <p>Find pages from selected websites and see why each result appears where it does.</p>
+      <a class="landing-cta" href="{{ url_for('home') }}">Start searching</a>
+    </div>
+
+    <section class="landing-diagram" aria-labelledby="diagram-title">
+      <h2 id="diagram-title">From pages to results</h2>
+      <div class="landing-orbits" aria-hidden="true">
+        <div class="landing-lens">
+          <span class="landing-lens-core"></span>
+        </div>
+        <span class="landing-orbit-dot landing-orbit-dot--top"></span>
+        <span class="landing-orbit-dot landing-orbit-dot--bottom"></span>
+      </div>
+      <ul class="landing-stages">
+        <li><strong>Crawl</strong><span>Collect pages</span></li>
+        <li><strong>Index</strong><span>Organize terms</span></li>
+        <li><strong>Rank</strong><span>Sort matches</span></li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>

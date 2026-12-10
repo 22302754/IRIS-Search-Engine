@@ -248,6 +248,11 @@ def collection_numbers():
 
 
 @app.route("/")
+def landing():
+    return render_template("landing.html")
+
+
+@app.route("/search-engine")
 def home():
     """Start page, simple like a web search engine: the logo and one search box (with your recent searches and
     suggestions while typing). A search goes straight to /results."""

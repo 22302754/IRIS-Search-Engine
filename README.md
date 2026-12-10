@@ -39,7 +39,8 @@ The names, table columns and JSON format that connect the modules are fixed in
 
 | Page | What it shows |
 | --- | --- |
-| [Start page](https://iris-search-re83.onrender.com) | Simple, like a web search engine: the IRIS logo and one search box. While you type, your past searches and the closest page titles appear under the box |
+| Welcome (`/`) | An introduction to IRIS and a link to start searching |
+| Search engine (`/search-engine`) | The IRIS search box with recent searches and title suggestions as you type |
 | Results | 10 results per page, sorted by score (highest first): title, address, snippet with the query words in **bold**, score, site, and a picture of the page when it has one |
 | *How was this ranked?* | Every number behind one result's score: TF, DF, IDF, cosine similarity, title bonus and formatting bonus |
 | [Search history](https://iris-search-re83.onrender.com/history) | Every search made in this browser; click one to see its results again. Kept only in the browser |

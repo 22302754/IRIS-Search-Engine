@@ -45,7 +45,7 @@ The names, table columns and JSON format that connect the modules are fixed in
 | Search engine (`/search-engine`) | The IRIS search box with recent searches and suggestions from campus links and indexed pages |
 | Ask IRIS (floating chat button, bottom right of every page) | A chat assistant: ask a question in plain words and get the best sentences from the crawled pages, each with a link to its page. The conversation stays open while you move between pages; [`/chat`](https://iris-search-re83.onrender.com/chat) shows it on a full page |
 | Results | Relevant official CIU links or dates above the ranked web results, with up to 10 web results per page |
-| *How was this ranked?* | Every number behind one result's score: TF, DF, IDF, cosine similarity, title bonus and formatting bonus |
+| *How was this ranked?* | Every number behind one result's score: TF, DF, IDF, cosine similarity, title, formatting and address bonuses |
 | [Search history](https://iris-search-re83.onrender.com/history) | Every search made in this browser; click one to see its results again. Kept only in the browser |
 | [How results are sorted](https://iris-search-re83.onrender.com/how-it-works) | Crawl → index → rank, and the score formula |
 | [How we store information](https://iris-search-re83.onrender.com/database) | The five database tables and one real page, table by table |
@@ -54,8 +54,10 @@ Typing a web address (for example `ciu.edu.tr/en` or `https://www.python.org`) s
 address, the exact one first.
 
 **Score** = cosine similarity (TF-IDF) + 0.1 × query words in the title + 0.05 × query words the page writes in bold,
-italic, underline or a sub-heading; × 0.5 for navigation pages (tables of contents, release notes, documentation
-front pages), which were never judged relevant. Only pages that contain every query word are shown.
+italic, underline or a sub-heading + 0.05 × query words in the page's web address; × 0.5 for navigation pages
+(tables of contents, release notes, documentation front pages), which were never judged relevant. Only pages that
+contain every query word are shown, and a word counts wherever it is on the page: its text, title, description or
+web address (`flask installation` finds `flask.palletsprojects.com/…/installation/`).
 
 ### Ask IRIS – the assistant
 
@@ -95,9 +97,10 @@ ranked by TF-IDF and cosine similarity.
 | Search page and results page – paging, snippets with the query words in bold | Elpi | ✅ |
 | All-words matching, ranking details per result and `/explain` page | Team | ✅ |
 | Supervisor's requests (week 6): simple start page, search history, suggestions while typing, `/how-it-works` and `/database` pages, formatting bonus | Team | ✅ ([details](docs/supervisor-changes.md)) |
+| Search everywhere – a query word counts in a page's text, title, description or web address; small bonus for the address | Team | ✅ after week 6 |
 | Ask IRIS – floating chat assistant that answers with sentences from the crawled pages | Team | ✅ after week 6 |
 | Pictures next to the results | Team | ✅ 3,242 pages with a picture; 4,226 pages with bold / italic / underline words |
-| Tests on every pull request (GitHub Actions) | Elpi | ✅ 324 tests ([testing](docs/report/testing-section.md)) |
+| Tests on every pull request (GitHub Actions) | Elpi | ✅ 338 tests ([testing](docs/report/testing-section.md)) |
 | Public website (Render) – 20 of 20 test queries under 1 s, median 189 ms | Mohammed | ✅ [iris-search-re83.onrender.com](https://iris-search-re83.onrender.com) |
 
 ## Roadmap
@@ -123,7 +126,7 @@ IRIS-Search-Engine/
 ├── ranker/             rank(query, k): TF-IDF + cosine similarity; check of the 20 test queries
 ├── web/                Flask app: start page, results, history, assistant (/chat), /explain, /how-it-works, /database, /search and /suggest APIs
 ├── infra/              backup, restore, data-quality check, smoke test
-├── tests/              324 pytest tests for every module
+├── tests/              338 pytest tests for every module
 ├── docs/               requirements, contracts, schema, test queries, meeting notes
 │   ├── report/         draft sections of the final report
 │   └── weekly/         weekly submission notes

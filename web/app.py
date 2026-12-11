@@ -20,9 +20,9 @@ except ImportError:
     pass
 
 try:  # the start page explains both bonuses
-    from ranker.explain import FORMAT_BONUS, NAVIGATION_FACTOR, TITLE_BONUS
+    from ranker.explain import FORMAT_BONUS, NAVIGATION_FACTOR, TITLE_BONUS, URL_BONUS
 except ImportError:
-    TITLE_BONUS, FORMAT_BONUS, NAVIGATION_FACTOR = 0.1, 0.05, 0.5
+    TITLE_BONUS, FORMAT_BONUS, NAVIGATION_FACTOR, URL_BONUS = 0.1, 0.05, 0.5, 0.05
 
 app = Flask(__name__)
 app.config["CIU_USE_PGVECTOR"] = os.environ.get("IRIS_CIU_PGVECTOR") == "1"
@@ -372,7 +372,8 @@ def history_page():
 def how_it_works():
     """How results are sorted: crawl -> index -> rank, the score formula and the size of the collection."""
     return render_template("how_it_works.html", numbers=collection_numbers(), site_count=len(SITE_LABELS),
-                           title_bonus=TITLE_BONUS, format_bonus=FORMAT_BONUS, navigation_factor=NAVIGATION_FACTOR)
+                           title_bonus=TITLE_BONUS, format_bonus=FORMAT_BONUS, navigation_factor=NAVIGATION_FACTOR,
+                           url_bonus=URL_BONUS)
 
 
 @app.route("/database")

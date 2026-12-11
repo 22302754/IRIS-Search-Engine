@@ -25,19 +25,35 @@ Week 5 tuning (from the Precision@10 judgments of 24 November, see docs/report/e
   * Tested and NOT adopted: leaving the site name ("— Python 3.15 documentation", "- Wikipedia") out of the title
     bonus. Replayed on the same judgments it lowered P@5 (0.570 -> 0.560), so the title bonus is unchanged.
 
+Search everywhere (supervisor's request, December 2026): a query word counts when it is anywhere on the page we
+keep - its text, its title, its description or its web address.
+  * "flask installation" finds flask.palletsprojects.com/.../installation/ even if the page itself never writes
+    "installation"; a word only in a page's title or description finds it too. At least one query word must be
+    in the text (the index), so a page is never found by its address alone.
+  * URL_BONUS x (share of the query words in the address) is added, like the title bonus but smaller.
+  The address words are the host name and path cut at every non-letter (www, http, html, en, latest ... ignored);
+  title, description and address words get the same pre-processing as the text.
+
 explain() repeats the TF-IDF / cosine calculation of rank() for one page, word by word, so the numbers
 can be shown and checked:  cosine = sum(w_q * w_d) / (|q| * |d|),  w = tf * ln(N / df),
-score = (cosine + title bonus + formatting bonus) x NAVIGATION_FACTOR for a navigation page.
+score = (cosine + title bonus + formatting bonus + address bonus) x NAVIGATION_FACTOR for a navigation page.
 """
 import math
 import re
 from collections import Counter
+from functools import lru_cache
+from urllib.parse import unquote
 
 from preprocessing.preprocess import preprocess
 
 
 TITLE_BONUS = 0.1
 FORMAT_BONUS = 0.05
+URL_BONUS = 0.05
+
+# parts of an address that say nothing about the page
+_URL_NOISE = {"http", "https", "www", "html", "htm", "php", "asp", "aspx", "index", "en", "tr", "latest", "stable",
+              "current", "dev", "docs", "doc", "com", "org", "net", "edu", "io", "uk", "wiki", "htmledition", "html5"}
 NAVIGATION_FACTOR = 0.5
 
 # Pages that list or announce topics instead of explaining them.
@@ -60,11 +76,59 @@ def is_navigation_page(url, title):
     return bool(_NAVIGATION_URL.search(url or "") or _NAVIGATION_TITLE.search(title or ""))
 
 
-def final_score(cosine, title_part, format_part, navigation=False):
-    """The score the search page sorts by: cosine + title bonus + formatting bonus (shares are 0..1), multiplied by
-    NAVIGATION_FACTOR for a navigation page."""
-    score = cosine + TITLE_BONUS * title_part + FORMAT_BONUS * format_part
+def final_score(cosine, title_part, format_part, navigation=False, url_part=0.0):
+    """The score the search page sorts by: cosine + title bonus + formatting bonus + address bonus (shares are 0..1),
+    multiplied by NAVIGATION_FACTOR for a navigation page."""
+    score = cosine + TITLE_BONUS * title_part + FORMAT_BONUS * format_part + URL_BONUS * url_part
     return score * NAVIGATION_FACTOR if navigation else score
+
+
+@lru_cache(maxsize=20000)
+def url_words(url):
+    """The terms of a web address: host and path cut at every non-letter, noise removed, pre-processed like text.
+    "https://flask.palletsprojects.com/en/stable/installation/" -> {"flask", "palletsproject", "instal"}"""
+    address = re.sub(r"^https?://", "", unquote(url or "").lower()).split("?")[0].split("#")[0]
+    pieces = [piece for piece in re.split(r"[^a-z0-9]+", address) if len(piece) > 1 and piece not in _URL_NOISE]
+    return frozenset(preprocess(" ".join(pieces)))
+
+
+def url_share(terms, url):
+    """Share (0..1) of the distinct query terms that appear in the page's address."""
+    wanted = set(terms)
+    if not wanted:
+        return 0.0
+    return len(wanted & url_words(url)) / len(wanted)
+
+
+@lru_cache(maxsize=20000)
+def _words(text):
+    return frozenset(preprocess(text or ""))
+
+
+def where_found(terms, found_in_text, url, title=None, description=None):
+    """{term: place} for every query term: "text", "title", "description", "address" or None (nowhere)."""
+    text_terms = set(found_in_text)
+    places = {}
+    for term in terms:
+        if term in text_terms:
+            places[term] = "text"
+        elif term in _words(title):
+            places[term] = "title"
+        elif term in _words(description):
+            places[term] = "description"
+        elif term in url_words(url):
+            places[term] = "address"
+        else:
+            places[term] = None
+    return places
+
+
+def matches_query(terms, found_in_text, url, title=None, description=None):
+    """True when every query term is somewhere on the page (text, title, description or web address) and at least
+    one of them is in the text."""
+    if not found_in_text:
+        return False
+    return all(where_found(terms, found_in_text, url, title, description).values())
 
 
 def title_share(terms, title):
@@ -156,7 +220,7 @@ def emphasized_terms(cursor, query, page_id):
 
 def explain(cursor, query, page_id):
     """Every number behind the score of one page for one query (None if the page does not exist)."""
-    cursor.execute("SELECT id, title, url, site, word_count FROM pages WHERE id = %s", (page_id,))
+    cursor.execute("SELECT id, title, url, site, word_count, description FROM pages WHERE id = %s", (page_id,))
     page = cursor.fetchone()
     if page is None:
         return None
@@ -190,6 +254,9 @@ def explain(cursor, query, page_id):
     emph_terms = sorted(r["term"] for r in rows if r["emph"] > 0)
     format_share = len(emph_terms) / len(terms) if terms else 0.0
     navigation = is_navigation_page(page[2], page[1])
+    address_terms = sorted(set(terms) & url_words(page[2]))
+    in_text = [r["term"] for r in rows if r["page_tf"] > 0]
+    address_share = url_share(terms, page[2])
     return {
         "page": {"id": page[0], "title": title, "url": page[2], "site": page[3], "words": page[4]},
         "n_pages": n_pages, "terms": rows, "dot": dot, "query_norm": query_norm, "page_norm": page_norm,
@@ -197,6 +264,12 @@ def explain(cursor, query, page_id):
         "title_bonus": TITLE_BONUS * share, "emph_terms": emph_terms, "format_share": format_share,
         "format_bonus_max": FORMAT_BONUS, "format_bonus": FORMAT_BONUS * format_share,
         "navigation": navigation, "navigation_factor": NAVIGATION_FACTOR,
-        "score": final_score(cosine, share, format_share, navigation),
+        "url_terms": address_terms, "url_share": address_share, "url_bonus_max": URL_BONUS,
+        "url_bonus": URL_BONUS * address_share,
+        "score": final_score(cosine, share, format_share, navigation, address_share),
         "all_terms_present": all(r["page_tf"] > 0 for r in rows) and bool(rows),
+        "matches": matches_query(terms, in_text, page[2], page[1], page[5]),
+        "found_elsewhere": [(term, place) for term, place in
+                            sorted(where_found(terms, in_text, page[2], page[1], page[5]).items())
+                            if place not in ("text", None)],
     }

@@ -40,12 +40,13 @@
 
       <section class="explain-block explain-summary">
         <h2>In short</h2>
-        <p>Results are sorted by score, highest first. The score has three parts:</p>
+        <p>Results are sorted by score, highest first. The score has four parts:</p>
         <table class="explain-table formula">
           <tr><td>Cosine similarity: how close the page's words are to the query's words (steps 1–3)</td><td><b>{{ "%.4f"|format(data.cosine) }}</b></td></tr>
           <tr><td>Title bonus: query words in the page title (step 4)</td><td><b>+ {{ "%.4f"|format(data.title_bonus) }}</b></td></tr>
           <tr><td>Formatting bonus: query words the page writes in bold, italic, underline or sub-headings (step 5)</td><td><b>+ {{ "%.4f"|format(data.format_bonus) }}</b></td></tr>
-          {% if data.navigation %}<tr><td>Navigation page (table of contents, release notes or documentation front page): score × {{ data.navigation_factor }} (step 6)</td><td><b>× {{ data.navigation_factor }}</b></td></tr>{% endif %}
+          <tr><td>Address bonus: query words in the page's web address (step 6)</td><td><b>+ {{ "%.4f"|format(data.url_bonus) }}</b></td></tr>
+          {% if data.navigation %}<tr><td>Navigation page (table of contents, release notes or documentation front page): score × {{ data.navigation_factor }} (step 7)</td><td><b>× {{ data.navigation_factor }}</b></td></tr>{% endif %}
           <tr class="total"><td>Score</td><td><b>{{ "%.4f"|format(data.score) }}</b></td></tr>
         </table>
       </section>
@@ -55,8 +56,13 @@
         <p>&quot;{{ query }}&quot; becomes the terms
           {% for row in data.terms %}<span class="term-chip">{{ row.term }}</span>{% endfor %}
           (lower case, stop words removed, Porter stemming), exactly as the pages were indexed.</p>
-        {% if not data.all_terms_present %}
-          <p class="explain-warning">This page does not contain every query term, so the search page does not show it.</p>
+        {% if not data.matches %}
+          <p class="explain-warning">This page does not contain every query term (in its text, title, description or web address), so the search page does not show it.</p>
+        {% elif data.found_elsewhere %}
+          {% set place_names = {"title": "title", "description": "description", "address": "web address"} %}
+          <p class="explain-note">Not in the page's text, but still found:
+            {% for term, place in data.found_elsewhere %}<span class="term-chip">{{ term }}</span> in its {{ place_names[place] }}{% if not loop.last %}, {% endif %}{% endfor %}.
+            So the page is shown.</p>
         {% endif %}
       </section>
 
@@ -125,19 +131,33 @@
               <td><b>{% if data.emph_terms %}{% for row in data.terms if row.emph %}{{ row.term }} ×{{ row.emph }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}none{% endif %}</b></td></tr>
           <tr><td>Formatting bonus = {{ "%.2f"|format(data.format_bonus_max) }} × {{ "%.2f"|format(data.format_share) }}</td>
               <td><b>{{ "%.4f"|format(data.format_bonus) }}</b></td></tr>
-          {% if not data.navigation %}<tr class="total"><td>Final score = cosine + title bonus + formatting bonus = {{ "%.4f"|format(data.cosine) }} + {{ "%.4f"|format(data.title_bonus) }} + {{ "%.4f"|format(data.format_bonus) }}</td>
+        </table>
+      </section>
+
+      <section class="explain-block">
+        <h2>6. Address bonus</h2>
+        <p>The words of the page's web address count too: the host name and the path are cut into words
+          (<em>www</em>, <em>html</em>, <em>en</em> and similar are ignored) and pre-processed like the text. A query
+          term may be found in the address (or the title or description) instead of the text, and {{ "%.2f"|format(data.url_bonus_max) }} × (share of the
+          query terms in the address) is added.</p>
+        <table class="explain-table formula">
+          <tr><td>Query terms in the address <code>{{ data.page.url }}</code></td>
+              <td><b>{% if data.url_terms %}{{ data.url_terms|join(", ") }}{% else %}none{% endif %}</b></td></tr>
+          <tr><td>Address bonus = {{ "%.2f"|format(data.url_bonus_max) }} × {{ "%.2f"|format(data.url_share) }}</td>
+              <td><b>{{ "%.4f"|format(data.url_bonus) }}</b></td></tr>
+          {% if not data.navigation %}<tr class="total"><td>Final score = cosine + title bonus + formatting bonus + address bonus = {{ "%.4f"|format(data.cosine) }} + {{ "%.4f"|format(data.title_bonus) }} + {{ "%.4f"|format(data.format_bonus) }} + {{ "%.4f"|format(data.url_bonus) }}</td>
               <td><b>{{ "%.4f"|format(data.score) }}</b></td></tr>{% endif %}
         </table>
       </section>
       {% if data.navigation %}
       <section class="explain-block">
-        <h2>6. Navigation page</h2>
+        <h2>7. Navigation page</h2>
         <p>This page is a table of contents, release notes, a “What's New” page or a documentation front page. Such
           pages mention many topics but explain none, so their score is multiplied by {{ data.navigation_factor }}:
           they still appear when nothing else matches, but no longer push the pages that explain the topic out of the
           first results.</p>
         <table class="explain-table formula">
-          <tr class="total"><td>Final score = (cosine + title bonus + formatting bonus) × {{ data.navigation_factor }} = ({{ "%.4f"|format(data.cosine) }} + {{ "%.4f"|format(data.title_bonus) }} + {{ "%.4f"|format(data.format_bonus) }}) × {{ data.navigation_factor }}</td>
+          <tr class="total"><td>Final score = (cosine + title bonus + formatting bonus + address bonus) × {{ data.navigation_factor }} = ({{ "%.4f"|format(data.cosine) }} + {{ "%.4f"|format(data.title_bonus) }} + {{ "%.4f"|format(data.format_bonus) }} + {{ "%.4f"|format(data.url_bonus) }}) × {{ data.navigation_factor }}</td>
               <td><b>{{ "%.4f"|format(data.score) }}</b></td></tr>
         </table>
       </section>

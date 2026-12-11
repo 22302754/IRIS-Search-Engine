@@ -23,7 +23,7 @@ import re
 from collections import Counter
 
 from preprocessing.preprocess import preprocess
-from ranker.explain import final_score, is_navigation_page, title_share
+from ranker.explain import final_score, is_navigation_page, title_share, url_share
 
 TOP_PAGES = 5            # pages read for sentences
 MAX_SENTENCES = 3        # sentences in one answer
@@ -143,7 +143,7 @@ def find_pages(cursor, terms, site=None):
         if site and page_site != site:
             continue
         score = final_score(cosine, title_share(terms, title), emph_hits / len(known),
-                            is_navigation_page(url, title))
+                            is_navigation_page(url, title), url_share(terms, url))
         scored.append((-hits, -score, page_id, title, url, page_site, score))
     scored.sort()
     best = scored[:TOP_PAGES]

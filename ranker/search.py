@@ -5,8 +5,8 @@ The search page's ranking in two database round trips (instead of about nine).
     total, results = search_page(connection, "inverted index", page=1, per_page=10, site=None)
 
 It gives exactly the scores of rank() (TF-IDF weights, cosine similarity), keeps only the pages that contain
-every query word (and are on `site`), adds the title and formatting bonuses of ranker.explain, and returns the requested page of
-results with the data the results page shows. rank() itself is unchanged and is still the reference: the tests
+every query word somewhere - text, title, description or web address - (and are on `site`), adds the title, formatting and address
+bonuses of ranker.explain, and returns the requested page of results with the data the results page shows. rank() itself is unchanged and is still the reference: the tests
 check that both give the same cosine scores.
 
 Why it is faster: the old path called rank() for every matching page (3 queries), then filtered (3 queries),
@@ -15,7 +15,7 @@ boosted titles (1), read the result pages (1) and their query words (1) - nine t
 """
 import re
 
-from ranker.explain import final_score, is_navigation_page, query_terms, title_share
+from ranker.explain import final_score, is_navigation_page, matches_query, query_terms, title_share, url_share
 
 SNIPPET_WINDOW = 1500      # characters of page text sent for each result's snippet
 SNIPPET_LEAD = 400         # of which this many come before the first query word
@@ -24,22 +24,23 @@ SHARED_IMAGE_LIMIT = 5     # a picture used by more pages than this is a logo: n
 _SCORES_SQL = """
 WITH q(term, qtf) AS (SELECT * FROM unnest(%(terms)s::text[], %(qtfs)s::int[])),
      n AS (SELECT count(*)::float8 AS n FROM pages),
-     qt AS (SELECT t.id, q.qtf, ln(n.n / t.doc_freq) AS idf
+     qt AS (SELECT t.id, t.term, q.qtf, ln(n.n / t.doc_freq) AS idf
             FROM q JOIN terms AS t ON t.term = q.term CROSS JOIN n
             WHERE t.doc_freq > 0),
-     qn AS (SELECT sqrt(sum((qtf * idf) ^ 2)) AS norm, count(*) AS known FROM qt),
+     qn AS (SELECT sqrt(sum((qtf * idf) ^ 2)) AS norm FROM qt),
      sc AS (SELECT p.page_id, sum(p.tf * qt.idf * qt.idf * qt.qtf) AS dot, count(*) AS hits,
-                   count(*) FILTER (WHERE p.emph > 0) AS emph_hits
+                   count(*) FILTER (WHERE p.emph > 0) AS emph_hits, array_agg(qt.term) AS found
             FROM qt JOIN postings AS p ON p.term_id = qt.id
             GROUP BY p.page_id)
-SELECT sc.page_id, sc.dot / (pn.norm * qn.norm) AS cosine, pg.title, sc.emph_hits, pg.url
+-- the query words not in the text may be in the title, description or address (checked in Python);
+-- the description is only sent when it is needed
+SELECT sc.page_id, sc.dot / (pn.norm * qn.norm) AS cosine, pg.title, sc.emph_hits, pg.url, sc.found,
+       CASE WHEN sc.hits < %(n_terms)s THEN pg.description END AS description
 FROM sc
 JOIN page_norms AS pn ON pn.page_id = sc.page_id
 JOIN pages AS pg ON pg.id = sc.page_id
 CROSS JOIN qn
 WHERE pn.norm > 0 AND qn.norm > 0
-  AND qn.known = %(n_terms)s            -- every query word is in the index ...
-  AND sc.hits = %(n_terms)s             -- ... and in this page
   AND (%(site)s::text IS NULL OR pg.site = %(site)s::text)
 """
 
@@ -131,8 +132,9 @@ def search_page(connection, query, page=1, per_page=10, site=None):
         cursor.execute(_SCORES_SQL, {"terms": list(terms), "qtfs": list(terms.values()),
                                      "n_terms": len(terms), "site": site or None})
         scored = [(page_id, final_score(cosine, title_share(terms, title), emph_hits / len(terms),
-                                        is_navigation_page(url, title)), cosine)
-                  for page_id, cosine, title, emph_hits, url in cursor.fetchall()]
+                                        is_navigation_page(url, title), url_share(terms, url)), cosine)
+                  for page_id, cosine, title, emph_hits, url, found, description in cursor.fetchall()
+                  if matches_query(terms, found, url, title, description)]
         scored.sort(key=lambda row: (-row[1], row[0]))
         total = len(scored)
         start = (max(page, 1) - 1) * per_page

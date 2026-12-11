@@ -441,6 +441,7 @@ a.page-link:hover { border-color: var(--navy); background: var(--teal-pale); }
 .explain-block p { max-width: 760px; line-height: 1.7; }
 .explain-block code { padding: 1px 5px; border-radius: 3px; background: var(--teal-pale); font-size: 13px; }
 .explain-warning { padding: 10px 14px; border-left: 3px solid var(--coral); background: #fff4e5; }
+.explain-note { padding: 10px 14px; border-left: 3px solid var(--teal); background: var(--teal-pale); }
 .table-wrap { overflow-x: auto; }
 .explain-table { width: 100%; margin-top: 14px; border-collapse: collapse; font-size: 13px; }
 .explain-table th, .explain-table td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: right; }

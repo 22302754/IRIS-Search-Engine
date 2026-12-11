@@ -15,7 +15,7 @@ boosted titles (1), read the result pages (1) and their query words (1) - nine t
 """
 import re
 
-from ranker.explain import final_score, query_terms, title_share
+from ranker.explain import final_score, is_navigation_page, query_terms, title_share
 
 SNIPPET_WINDOW = 1500      # characters of page text sent for each result's snippet
 SNIPPET_LEAD = 400         # of which this many come before the first query word
@@ -32,7 +32,7 @@ WITH q(term, qtf) AS (SELECT * FROM unnest(%(terms)s::text[], %(qtfs)s::int[])),
                    count(*) FILTER (WHERE p.emph > 0) AS emph_hits
             FROM qt JOIN postings AS p ON p.term_id = qt.id
             GROUP BY p.page_id)
-SELECT sc.page_id, sc.dot / (pn.norm * qn.norm) AS cosine, pg.title, sc.emph_hits
+SELECT sc.page_id, sc.dot / (pn.norm * qn.norm) AS cosine, pg.title, sc.emph_hits, pg.url
 FROM sc
 JOIN page_norms AS pn ON pn.page_id = sc.page_id
 JOIN pages AS pg ON pg.id = sc.page_id
@@ -130,8 +130,9 @@ def search_page(connection, query, page=1, per_page=10, site=None):
     with connection.cursor() as cursor:
         cursor.execute(_SCORES_SQL, {"terms": list(terms), "qtfs": list(terms.values()),
                                      "n_terms": len(terms), "site": site or None})
-        scored = [(page_id, final_score(cosine, title_share(terms, title), emph_hits / len(terms)), cosine)
-                  for page_id, cosine, title, emph_hits in cursor.fetchall()]
+        scored = [(page_id, final_score(cosine, title_share(terms, title), emph_hits / len(terms),
+                                        is_navigation_page(url, title)), cosine)
+                  for page_id, cosine, title, emph_hits, url in cursor.fetchall()]
         scored.sort(key=lambda row: (-row[1], row[0]))
         total = len(scored)
         start = (max(page, 1) - 1) * per_page

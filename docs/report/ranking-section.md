@@ -119,6 +119,18 @@ $$\mathrm{score}(q,d) = \cos(\vec q, \vec d) + 0.1 \times \frac{|\text{query ter
    text match above a clearly better one. It was added after the query *tolga* ranked a Wikipedia article that
    cites an author named Tolga in its references above the university's staff pages.
 3. **Optional site filter**, for example only the CIU website or only the Python documentation.
+4. **Navigation pages count half** (week 5, from the relevance judgments). Tables of contents, release notes,
+   *What's New* pages and documentation front pages mention every topic but explain none: all 15 such results in
+   the judged top 10s were judged not relevant. Their score is multiplied by 0.5, so they still appear when nothing
+   else matches but no longer push the pages that explain the topic out of the first results. Replayed on the judged
+   results, mean Precision@5 rose from 0.570 to 0.600 (see the evaluation section). Together with the formatting
+   bonus added in December, the score the search page sorts by is
+
+$$\mathrm{score}(q,d) = \big(\cos(\vec q,\vec d) + 0.1\,s_{\text{title}} + 0.05\,s_{\text{format}}\big) \times
+\begin{cases} 0.5 & \text{navigation page} \\ 1 & \text{otherwise} \end{cases}$$
+
+   where $s_{\text{title}}$ and $s_{\text{format}}$ are the shares of the query terms found in the title and written in
+   bold, italic, underline or a sub-heading.
 
 The page *How was this ranked?* (`/explain`) shows every number behind one result: tf, df, idf and both weights
 for each query term, the dot product, both vector lengths, the cosine, the title bonus and the final score. The

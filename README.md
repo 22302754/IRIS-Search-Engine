@@ -41,7 +41,6 @@ The names, table columns and JSON format that connect the modules are fixed in
 | --- | --- |
 | Welcome (`/`) | An introduction to IRIS and a link to start searching |
 | Search engine (`/search-engine`) | The IRIS search box with recent searches and suggestions from campus links and indexed pages |
-| CIU Search (`/ciu`) | Official student links, sourced academic dates and multilingual campus search |
 | Results | Relevant official CIU links or dates above the ranked web results, with up to 10 web results per page |
 | *How was this ranked?* | Every number behind one result's score: TF, DF, IDF, cosine similarity, title bonus and formatting bonus |
 | [Search history](https://iris-search-re83.onrender.com/history) | Every search made in this browser; click one to see its results again. Kept only in the browser |
@@ -55,19 +54,16 @@ address, the exact one first.
 italic, underline or a sub-heading; × 0.5 for navigation pages (tables of contents, release notes, documentation
 front pages), which were never judged relevant. Only pages that contain every query word are shown.
 
-### CIU Search preview
+### CIU campus cards
 
-Start Flask as usual, then try these queries in the main search box or on `/ciu`. Try `SIS` for a direct portal link, `موعد التسجيل`
-or `kayıt tarihleri` for the same registration date card, `modle` for spelling correction,
-and `add subjects to my schedule` for a meaning match. Web search shows strong CIU matches
-above its ranked results. The cards use links and facts checked against public CIU sources.
-In the main search box, type `mo` for the CIU Moodle suggestion. Campus suggestions work even when PostgreSQL is offline.
+When a search matches a common student need, official CIU links or dates appear as cards above the web results,
+for example `SIS` (student portal), `moodle`, or `registration dates`. The cards also understand Turkish and
+Arabic (`kayıt tarihleri`, `موعد التسجيل`), small spelling mistakes (`modle`) and questions in plain words
+(`add subjects to my schedule`). While typing, `mo` already suggests CIU Moodle.
 
-The preview blends TF-IDF scores with cosine similarity on a small campus vocabulary.
-It runs locally without PostgreSQL. With a database that already has pgvector enabled,
-`IRIS_CIU_PGVECTOR=1` uses that database for cosine similarity and falls back to local
-scoring if the query fails. See `tests/test_ciu_web.py` for 30 expected-result checks.
-Use a separate set of real student queries for any comparison with Google.
+The cards come from a short list of links and dates checked against public CIU pages
+([ranker/ciu_catalog.json](ranker/ciu_catalog.json)); the SIS portal itself is only linked, never crawled.
+They work even when the database is offline, and 30 checks in `tests/test_ciu_web.py` keep them correct.
 
 ## Status
 
@@ -82,12 +78,12 @@ ranked by TF-IDF and cosine similarity.
 | `preprocess(text)` – tokens, stop words, Porter stemming | Yazen | ✅ |
 | `rank(query, k)` – TF-IDF + cosine, hand-calculated tests, 20 test queries | Yazen | ✅ ([test queries](docs/test-queries.md)) |
 | Evaluation – judging sheets, judge agreement, navigation pages ranked lower (P@5 0.570 → 0.600) | Yazen, Hani | 🔄 second judge's sheet to fill ([evaluation](docs/report/evaluation-section.md)) |
-| Indexer `python3 -m indexer.build` – full and incremental | Hani | ✅ 102,449 terms, 1.46 million postings ([schema](docs/schema.sql)) |
+| Indexer `python3 -m indexer.build` – full and incremental | Hani | ✅ 102,785 terms, 1.47 million postings ([schema](docs/schema.sql)) |
 | `GET /search` JSON API – all 20 benchmark queries under 1 s | Hani | ✅ |
 | Search page and results page – paging, snippets with the query words in bold | Elpi | ✅ |
 | All-words matching, ranking details per result and `/explain` page | Team | ✅ |
 | Supervisor's requests (week 6): simple start page, search history, suggestions while typing, `/how-it-works` and `/database` pages, formatting bonus | Team | ✅ ([details](docs/supervisor-changes.md)) |
-| Pictures next to the results | Team | ✅ last part of week 6 |
+| Pictures next to the results | Team | ✅ 3,242 pages with a picture; 4,226 pages with bold / italic / underline words |
 | Tests on every pull request (GitHub Actions) | Elpi | ✅ 294 tests ([testing](docs/report/testing-section.md)) |
 | Public website (Render) – 20 of 20 test queries under 1 s, median 189 ms | Mohammed | ✅ [iris-search-re83.onrender.com](https://iris-search-re83.onrender.com) |
 

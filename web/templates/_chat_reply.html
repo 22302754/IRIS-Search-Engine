@@ -1,0 +1,37 @@
+{# One assistant reply, rendered on the server (/chat without JavaScript). chat.js builds the same markup. #}
+{% macro bot_reply(reply) %}
+  <li class="chat-turn chat-bot" data-kind="{{ reply.kind }}">
+    <span class="chat-avatar" aria-hidden="true"><img src="{{ url_for('static', filename='iris-logo.svg') }}" alt=""></span>
+    <div class="chat-bubble">
+      <p class="chat-message">{{ reply.message }}</p>
+      {% for card in reply.campus %}
+        <div class="chat-card">
+          <p class="chat-card-kind">{{ {"service": "Official service", "date": "Academic date", "guide": "Official guide"}.get(card.kind, "Official CIU") }}</p>
+          <p class="chat-card-title"><a href="{{ card.url }}">{{ card.title }}</a></p>
+          {% if card.date_label %}<p class="chat-card-date">{{ card.date_label }}</p>{% endif %}
+          {% if card.summary %}<p class="chat-card-text">{{ card.summary }}</p>{% endif %}
+        </div>
+      {% endfor %}
+      {% if reply.sentences %}
+        <ol class="chat-answer">
+          {% for sentence in reply.sentences %}
+            <li>
+              <blockquote>{{ sentence.html | safe }}</blockquote>
+              <p class="chat-source"><a href="{{ sentence.url }}">{{ sentence.title }}</a>{% if sentence.site_label %} · {{ sentence.site_label }}{% endif %}</p>
+            </li>
+          {% endfor %}
+        </ol>
+      {% endif %}
+      {% if reply.kind not in ("greeting", "offline") %}
+        <p class="chat-more"><a href="{{ reply.search_url }}">See all search results for &ldquo;{{ reply.question }}&rdquo; &rarr;</a></p>
+      {% endif %}
+    </div>
+  </li>
+{% endmacro %}
+
+{% macro greeting_turn() %}
+  <li class="chat-turn chat-bot" data-kind="greeting" data-chat-greeting>
+    <span class="chat-avatar" aria-hidden="true"><img src="{{ url_for('static', filename='iris-logo.svg') }}" alt=""></span>
+    <div class="chat-bubble"><p class="chat-message">{{ chat_greeting }}</p></div>
+  </li>
+{% endmacro %}

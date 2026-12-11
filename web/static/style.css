@@ -651,3 +651,5 @@ a.page-link:hover { border-color: var(--navy); background: var(--teal-pale); }
   .result.has-image { grid-template-columns: 27px minmax(0, 1fr) 76px; }
   .result-image { width: 76px; height: 64px; }
 }
+
+.home-top .site-links { align-items: center; }

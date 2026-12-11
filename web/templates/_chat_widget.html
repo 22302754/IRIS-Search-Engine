@@ -1,0 +1,29 @@
+{# The floating assistant, included at the end of every page. Without JavaScript the button opens /chat. #}
+{% from "_chat_reply.html" import greeting_turn with context %}
+<link rel="stylesheet" href="{{ url_for('static', filename='chat.css', v=asset_version) }}">
+<div class="chat-widget" data-chat-widget>
+  <section class="chat-panel" id="iris-chat-panel" role="dialog" aria-label="Ask IRIS" data-chat hidden>
+    <header class="chat-panel-head">
+      <img src="{{ url_for('static', filename='iris-logo.svg') }}" alt="">
+      <div class="chat-panel-title"><strong>Ask IRIS</strong><span>Answers from the crawled pages</span></div>
+      <button type="button" data-chat-clear title="New conversation" aria-label="New conversation">&#8635;</button>
+      <button type="button" data-chat-close title="Close" aria-label="Close">&times;</button>
+    </header>
+    <ol class="chat-log" data-chat-log aria-live="polite">
+      {{ greeting_turn() }}
+    </ol>
+    <form action="{{ url_for('chat_page') }}" method="get" class="chat-form" data-chat-form>
+      <label class="visually-hidden" for="iris-chat-question">Your question</label>
+      <input id="iris-chat-question" type="text" name="q" maxlength="300" autocomplete="off" required
+             placeholder="Ask a question…">
+      <button type="submit">Ask</button>
+    </form>
+    <p class="chat-panel-note">Every answer is copied from a crawled page, with its link.</p>
+  </section>
+  <a class="chat-launcher" href="{{ url_for('chat_page') }}" data-chat-toggle aria-controls="iris-chat-panel" aria-expanded="false">
+    <svg class="chat-icon-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/></svg>
+    <svg class="chat-icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    <span class="chat-launcher-label">Ask IRIS</span>
+  </a>
+</div>
+<script src="{{ url_for('static', filename='chat.js', v=asset_version) }}" defer></script>

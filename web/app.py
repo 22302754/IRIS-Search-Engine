@@ -6,6 +6,7 @@ from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from time import perf_counter
+from urllib.parse import quote_plus
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, request
@@ -31,9 +32,9 @@ app.config["CIU_USE_PGVECTOR"] = os.environ.get("IRIS_CIU_PGVECTOR") == "1"
 def static_version():
     """Bust the browser cache when any of the versioned assets changes."""
     folder = os.path.join(app.root_path, "static")
-    stamps = [os.path.getmtime(os.path.join(folder, name)) for name in ("style.css", "ciu.css", "iris.js")
+    stamps = [os.path.getmtime(os.path.join(folder, name)) for name in ("style.css", "ciu.css", "iris.js", "chat.js", "chat.css")
               if os.path.exists(os.path.join(folder, name))]
-    return {"asset_version": int(max(stamps)) if stamps else 0}
+    return {"asset_version": int(max(stamps)) if stamps else 0, "chat_greeting": CHAT_MESSAGES["greeting"]}
 app.jinja_env.filters["highlight"] = lambda value, query: highlight(value, query)
 
 PER_PAGE = 10
@@ -485,6 +486,80 @@ def explain_page():
     if data is None:
         return render_template("explain.html", query=query, data=None, error="notfound"), 404
     return render_template("explain.html", query=query, data=data, error=None, site_labels=SITE_LABELS)
+
+
+CHAT_MESSAGES = {
+    "greeting": "Hello! I answer questions with sentences from the pages IRIS has crawled. Try "
+                "“What is an inverted index?” or “How do I install Flask?”.",
+    "answer": "Here is what the crawled pages say:",
+    "campus": "These official CIU links should help:",
+    "none": "I could not find an answer in the crawled pages. Try other words, or look at all the search results.",
+    "offline": "The search database is not available right now, so I cannot read the crawled pages.",
+}
+
+
+def _campus_cards(question):
+    """Official CIU cards for a question: the same strong matches the results page shows, at most two."""
+    catalog, index = _campus_catalog()
+    hits = [hit for hit in _campus_search(question, index).hits if hit.match != "keyword"][:2]
+    fields = ("id", "kind", "title", "summary", "url", "source_url", "date_label", "period", "ends_on")
+    return [{key: hit.document.get(key) for key in fields} for hit in hits], catalog["calendar_checked"]
+
+
+def chat_reply(question):
+    """The assistant's reply as JSON-ready data (used by /chat and /chat/ask)."""
+    from ranker.answer import is_greeting
+
+    started = perf_counter()
+    question = question.strip()[:300]
+    reply = {"question": question, "kind": "none", "sentences": [], "pages": [], "campus": [],
+             "search_url": f"/results?q={quote_plus(question)}"}
+    if is_greeting(question):
+        reply.update(kind="greeting", message=CHAT_MESSAGES["greeting"], time_ms=0)
+        return reply
+
+    reply["campus"], reply["calendar_checked"] = _campus_cards(question)
+    provider = app.config.get("ANSWER_PROVIDER")
+    try:
+        if provider is not None:                                  # tests without a database
+            found = provider(question)
+        else:
+            from ranker.answer import answer
+
+            found = _with_connection(lambda connection: answer(connection, question))
+    except SearchBackendUnavailable:
+        found = {"kind": "offline", "sentences": [], "pages": []}
+
+    reply["sentences"] = [dict(sentence, html=str(highlight(sentence["text"], question)),
+                               site_label=SITE_LABELS.get(sentence.get("site"), sentence.get("site")))
+                          for sentence in found["sentences"]]
+    reply["pages"] = found["pages"]
+    if reply["sentences"]:
+        reply["kind"] = "answer"
+    elif found["kind"] == "offline":
+        reply["kind"] = "offline"
+    elif reply["campus"]:
+        reply["kind"] = "campus"
+    reply["message"] = CHAT_MESSAGES[reply["kind"]]
+    reply["time_ms"] = int((perf_counter() - started) * 1000)
+    return reply
+
+
+@app.route("/chat")
+def chat_page():
+    """The IRIS assistant on a full page. Every other page has it as a floating chat window (_chat_widget.html);
+    this page is where the window's button leads when JavaScript is off."""
+    question = request.args.get("q", "").strip()[:300]
+    reply = chat_reply(question) if question else None
+    return render_template("chat.html", question=question, reply=reply)
+
+
+@app.route("/chat/ask")
+def chat_api():
+    question = request.args.get("q", "").strip()
+    if not question:
+        return jsonify({"error": "empty question"}), 400
+    return jsonify(chat_reply(question))
 
 
 if __name__ == "__main__":

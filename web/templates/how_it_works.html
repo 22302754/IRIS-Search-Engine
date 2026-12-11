@@ -53,6 +53,8 @@
         <p>Each page that contains every query word gets a score:</p>
         <p class="score-formula">score = cosine similarity <span>+ {{ title_bonus }} × query words in the title</span>
           <span>+ {{ format_bonus }} × query words in bold, italic, underline or sub-headings</span></p>
+        <p>Tables of contents, release notes and documentation front pages list many topics but explain none, so their
+          score is multiplied by {{ navigation_factor }}.</p>
         <p>Every result shows its score; <em>How was this ranked?</em> under a result shows each number behind it.</p>
       </article>
     </section>

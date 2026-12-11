@@ -52,7 +52,8 @@ Typing a web address (for example `ciu.edu.tr/en` or `https://www.python.org`) s
 address, the exact one first.
 
 **Score** = cosine similarity (TF-IDF) + 0.1 × query words in the title + 0.05 × query words the page writes in bold,
-italic, underline or a sub-heading. Only pages that contain every query word are shown.
+italic, underline or a sub-heading; × 0.5 for navigation pages (tables of contents, release notes, documentation
+front pages), which were never judged relevant. Only pages that contain every query word are shown.
 
 ### CIU Search preview
 
@@ -80,13 +81,14 @@ ranked by TF-IDF and cosine similarity.
 | Operations – backups, data-quality check, smoke test, weekly crawl on GitHub Actions | Mohammed | ✅ ([deployment](docs/deployment.md)) |
 | `preprocess(text)` – tokens, stop words, Porter stemming | Yazen | ✅ |
 | `rank(query, k)` – TF-IDF + cosine, hand-calculated tests, 20 test queries | Yazen | ✅ ([test queries](docs/test-queries.md)) |
+| Evaluation – judging sheets, judge agreement, navigation pages ranked lower (P@5 0.570 → 0.600) | Yazen, Hani | 🔄 second judge's sheet to fill ([evaluation](docs/report/evaluation-section.md)) |
 | Indexer `python3 -m indexer.build` – full and incremental | Hani | ✅ 102,449 terms, 1.46 million postings ([schema](docs/schema.sql)) |
 | `GET /search` JSON API – all 20 benchmark queries under 1 s | Hani | ✅ |
 | Search page and results page – paging, snippets with the query words in bold | Elpi | ✅ |
 | All-words matching, ranking details per result and `/explain` page | Team | ✅ |
 | Supervisor's requests (week 6): simple start page, search history, suggestions while typing, `/how-it-works` and `/database` pages, formatting bonus | Team | ✅ ([details](docs/supervisor-changes.md)) |
 | Pictures next to the results | Team | ✅ last part of week 6 |
-| Tests on every pull request (GitHub Actions) | Elpi | ✅ 145 tests ([testing](docs/report/testing-section.md)) |
+| Tests on every pull request (GitHub Actions) | Elpi | ✅ 294 tests ([testing](docs/report/testing-section.md)) |
 | Public website (Render) – 20 of 20 test queries under 1 s, median 189 ms | Mohammed | ✅ [iris-search-re83.onrender.com](https://iris-search-re83.onrender.com) |
 
 ## Roadmap
@@ -112,7 +114,7 @@ IRIS-Search-Engine/
 ├── ranker/             rank(query, k): TF-IDF + cosine similarity; check of the 20 test queries
 ├── web/                Flask app: start page, results, history, /explain, /how-it-works, /database, /search and /suggest APIs
 ├── infra/              backup, restore, data-quality check, smoke test
-├── tests/              145 pytest tests for every module
+├── tests/              294 pytest tests for every module
 ├── docs/               requirements, contracts, schema, test queries, meeting notes
 │   ├── report/         draft sections of the final report
 │   └── weekly/         weekly submission notes
@@ -148,7 +150,9 @@ DATABASE_URL=postgresql://...
 | `python3 -m indexer.build` | Update the index for new or changed pages (`--full` rebuilds everything) |
 | `python3 -m crawler.refresh_emphasis` | One time: download the crawled pages again to fill their bold / italic / underline words and pictures |
 | `python3 -m ranker.check_queries` | Check that each of the 20 test queries has a relevant page |
-| `python3 -m ranker.judging_sheet` | Top 10 of each test query → `docs/judging-sheet.csv` for Precision@10 (`--score` to compute it) |
+| `python3 -m ranker.judging_sheet` | Top 10 of each test query → `docs/judging-sheet.csv` for Precision@10 (`--score` to compute it, `--reuse` to keep earlier judgments) |
+| `python3 -m ranker.judge_agreement <sheet A> <sheet B>` | Agreement of the two judges (Cohen's kappa) and Precision@10 per query |
+| `python3 -m ranker.replay_judgments` | Replay a ranking change on the judged results (Precision@5 / @10 before and after) |
 | `python3 -m infra.backup_db` | Back up the database to `backups/<date>/` |
 | `python3 -m infra.restore_db backups/<date>` | Restore a backup (safe by default) |
 | `python3 -m infra.check_quality` | Data-quality report → `docs/data-quality.md` |
@@ -172,7 +176,7 @@ DATABASE_URL=postgresql://...
 | | [search-index.md](docs/search-index.md) | Building and updating the search index |
 | Operations | [deployment.md](docs/deployment.md) | Hosting, weekly crawl, backups, checks |
 | Evaluation | [test-queries.md](docs/test-queries.md) | The 20 test queries and how relevance is judged |
-| Report | [report/](docs/report/) | Crawler, infrastructure, indexing, ranking, testing and interface sections |
+| Report | [report/](docs/report/) | Crawler, infrastructure, indexing, ranking, evaluation, testing and interface sections |
 | | [demo-script.md](docs/demo-script.md) | The 2-minute demo video, step by step |
 | Weekly | [weekly/](docs/weekly/) | Weekly submission notes |
 

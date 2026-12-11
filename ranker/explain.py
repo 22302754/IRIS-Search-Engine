@@ -17,11 +17,20 @@ underline or a sub-heading marks it as important. The crawler keeps that text (p
 each term in it (postings.emph), and the search page adds FORMAT_BONUS x (share of the query words that the page
 emphasizes). It is smaller than the title bonus, so formatting alone cannot beat a clearly better text match.
 
+Week 5 tuning (from the Precision@10 judgments of 24 November, see docs/report/evaluation-section.md):
+  * Navigation pages: tables of contents, release notes / "What's New" / changelogs and documentation front pages
+    mention every topic but explain none; all 15 results this rule catches were judged not relevant. Their score is
+    multiplied by NAVIGATION_FACTOR, so they still appear when nothing else matches but no longer push content
+    pages out of the top 10. Replayed on the judged results: mean P@5 0.570 -> 0.600.
+  * Tested and NOT adopted: leaving the site name ("— Python 3.15 documentation", "- Wikipedia") out of the title
+    bonus. Replayed on the same judgments it lowered P@5 (0.570 -> 0.560), so the title bonus is unchanged.
+
 explain() repeats the TF-IDF / cosine calculation of rank() for one page, word by word, so the numbers
 can be shown and checked:  cosine = sum(w_q * w_d) / (|q| * |d|),  w = tf * ln(N / df),
-score = cosine + title bonus + formatting bonus.
+score = (cosine + title bonus + formatting bonus) x NAVIGATION_FACTOR for a navigation page.
 """
 import math
+import re
 from collections import Counter
 
 from preprocessing.preprocess import preprocess
@@ -29,11 +38,33 @@ from preprocessing.preprocess import preprocess
 
 TITLE_BONUS = 0.1
 FORMAT_BONUS = 0.05
+NAVIGATION_FACTOR = 0.5
+
+# Pages that list or announce topics instead of explaining them.
+_NAVIGATION_URL = re.compile(
+    r"/news(/[\d.]+x)?\.html$"                   # Scrapy release notes
+    r"|/whatsnew/"                               # Python "What's New"
+    r"|/changes/?$"                              # Flask changelog
+    r"|/contents(-\d+)?\.html$"                  # tables of contents (Python, IR book)
+    r"|/irbook\.html$"                           # IR book front page
+    r"|/genindex"
+    r"|^https?://[^/]+/(docs/)?(en/)?(latest|stable|current)/?$"       # documentation front pages
+    r"|^https?://docs\.python\.org/3/?$",
+    re.IGNORECASE)
+_NAVIGATION_TITLE = re.compile(r"\brelease notes\b|\bwhat.s new\b|\bchangelog\b|^(table of )?contents$",
+                               re.IGNORECASE)
 
 
-def final_score(cosine, title_part, format_part):
-    """The score the search page sorts by: cosine + title bonus + formatting bonus (shares are 0..1)."""
-    return cosine + TITLE_BONUS * title_part + FORMAT_BONUS * format_part
+def is_navigation_page(url, title):
+    """True for a table of contents, release notes / changelog / "What's New", or a documentation front page."""
+    return bool(_NAVIGATION_URL.search(url or "") or _NAVIGATION_TITLE.search(title or ""))
+
+
+def final_score(cosine, title_part, format_part, navigation=False):
+    """The score the search page sorts by: cosine + title bonus + formatting bonus (shares are 0..1), multiplied by
+    NAVIGATION_FACTOR for a navigation page."""
+    score = cosine + TITLE_BONUS * title_part + FORMAT_BONUS * format_part
+    return score * NAVIGATION_FACTOR if navigation else score
 
 
 def title_share(terms, title):
@@ -49,10 +80,13 @@ def boost_titles(cursor, ranked, query):
     if not ranked:
         return []
     terms = query_terms(query)
-    cursor.execute("SELECT id, title FROM pages WHERE id = ANY(%s)", ([page_id for page_id, _ in ranked],))
-    titles = dict(cursor.fetchall())
-    boosted = [(page_id, score + TITLE_BONUS * title_share(terms, titles.get(page_id)))
-               for page_id, score in ranked]
+    cursor.execute("SELECT id, title, url FROM pages WHERE id = ANY(%s)", ([page_id for page_id, _ in ranked],))
+    pages = {page_id: (title, url) for page_id, title, url in cursor.fetchall()}
+    boosted = []
+    for page_id, score in ranked:
+        title, url = pages.get(page_id, (None, None))
+        boosted.append((page_id, final_score(score, title_share(terms, title), 0,
+                                             is_navigation_page(url, title))))
     return sorted(boosted, key=lambda pair: (-pair[1], pair[0]))
 
 
@@ -155,12 +189,14 @@ def explain(cursor, query, page_id):
     title_terms = sorted(set(terms) & set(preprocess(page[1] or "")))
     emph_terms = sorted(r["term"] for r in rows if r["emph"] > 0)
     format_share = len(emph_terms) / len(terms) if terms else 0.0
+    navigation = is_navigation_page(page[2], page[1])
     return {
         "page": {"id": page[0], "title": title, "url": page[2], "site": page[3], "words": page[4]},
         "n_pages": n_pages, "terms": rows, "dot": dot, "query_norm": query_norm, "page_norm": page_norm,
         "cosine": cosine, "title_terms": title_terms, "title_share": share, "title_bonus_max": TITLE_BONUS,
         "title_bonus": TITLE_BONUS * share, "emph_terms": emph_terms, "format_share": format_share,
         "format_bonus_max": FORMAT_BONUS, "format_bonus": FORMAT_BONUS * format_share,
-        "score": final_score(cosine, share, format_share),
+        "navigation": navigation, "navigation_factor": NAVIGATION_FACTOR,
+        "score": final_score(cosine, share, format_share, navigation),
         "all_terms_present": all(r["page_tf"] > 0 for r in rows) and bool(rows),
     }

@@ -157,9 +157,11 @@ def create_job(cursor, url, max_pages):
 
 
 def request_stop(cursor):
-    """Ask the running job to stop (it stops within a few seconds and indexes what it saved). True if one was running."""
+    """Stop the running job. Its clock stops now (finished_at); the crawl closes within half a second and the pages
+    it saved are still indexed. True if a job was running."""
     ensure_tables(cursor)
-    cursor.execute("UPDATE crawl_jobs SET stop_requested = true WHERE status IN ('queued', 'crawling')")
+    cursor.execute("UPDATE crawl_jobs SET stop_requested = true, finished_at = coalesce(finished_at, now()) "
+                   "WHERE status IN ('queued', 'crawling')")
     return cursor.rowcount > 0
 
 

@@ -352,3 +352,16 @@ def test_start_page_has_the_indexing_button_and_a_way_back_to_the_welcome_page(m
     html = app.test_client().get("/search-engine").get_data(as_text=True)
     assert 'class="history-link" href="/indexing">' in html                      # a button like Search history
     assert '<a class="home-back" href="/">&larr; Welcome page</a>' in html
+
+
+def test_the_clock_stops_when_stop_is_pressed(database):
+    import time
+
+    cursor = database["cursor"]
+    job_id = jobs.create_job(cursor, "https://a.example/", 20)
+    jobs.update_job(cursor, job_id, status="crawling", started_at=jobs.get_job(cursor, job_id)["created_at"])
+    jobs.request_stop(cursor)
+    first = jobs.get_job(cursor, job_id)
+    assert first["finished_at"] is not None and first["active"]       # still saving its pages, but the clock stopped
+    time.sleep(1.2)
+    assert jobs.get_job(cursor, job_id)["seconds"] == first["seconds"]

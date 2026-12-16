@@ -52,3 +52,30 @@ CREATE TABLE IF NOT EXISTS index_state (
     singleton       BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
     last_indexed_at TIMESTAMPTZ NOT NULL
 );
+
+-- Indexing page (crawler/jobs.py): the websites given by users and the indexing jobs with their live progress
+CREATE TABLE IF NOT EXISTS indexed_sites (
+    site            TEXT PRIMARY KEY,
+    start_url       TEXT NOT NULL,
+    max_pages       INTEGER NOT NULL,
+    added_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_indexed_at TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS crawl_jobs (
+    id              SERIAL PRIMARY KEY,
+    url             TEXT NOT NULL,
+    site            TEXT NOT NULL,
+    max_pages       INTEGER NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'queued',
+    stop_requested  BOOLEAN NOT NULL DEFAULT false,
+    pages_saved     INTEGER NOT NULL DEFAULT 0,
+    progress        JSONB NOT NULL DEFAULT '{}'::jsonb,
+    error           TEXT,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    started_at      TIMESTAMPTZ,
+    finished_at     TIMESTAMPTZ,
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- at most one active job, enforced by the database itself
+CREATE UNIQUE INDEX IF NOT EXISTS crawl_jobs_one_active ON crawl_jobs ((true))
+    WHERE status IN ('queued', 'crawling', 'indexing');

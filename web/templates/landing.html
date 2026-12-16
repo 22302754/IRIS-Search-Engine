@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="IRIS searches selected websites and explains how each result is ranked.">
+  <meta name="description" content="IRIS indexes the websites you give it, searches them and explains how each result is ranked.">
   <title>Welcome to IRIS</title>
   <link rel="icon" href="{{ url_for('static', filename='iris-logo.svg') }}" type="image/svg+xml">
-  <link rel="stylesheet" href="{{ url_for('static', filename='landing.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='landing.css', v=asset_version) }}">
 </head>
 <body class="landing">
   <header class="landing-header">
@@ -15,6 +15,7 @@
       <span>IRIS</span>
     </div>
     <nav aria-label="About IRIS">
+      <a href="{{ url_for('indexing_page') }}">Indexing</a>
       <a href="{{ url_for('history_page') }}">Search history</a>
       <a href="{{ url_for('how_it_works') }}">How it works</a>
     </nav>
@@ -22,16 +23,16 @@
 
   <main class="landing-main">
     <div class="landing-intro">
-      <div class="landing-index">
-        <h2>Index with <span>IRIS</span></h2>
-        <p>See how IRIS connects words to the pages that contain them to find matches quickly.</p>
-        <a class="landing-cta" href="{{ url_for('how_it_works', _anchor='index') }}">Index</a>
-      </div>
-      <div class="landing-search">
-        <h1>Search with <span>IRIS</span></h1>
-        <p>Find pages from selected websites and see why each result appears where it does.</p>
+      <section class="landing-step" aria-labelledby="index-title">
+        <h1 id="index-title">Index with <span>IRIS.</span></h1>
+        <p>Give IRIS the address of a website. It crawls the pages and builds the index, and you can watch the crawl queue live.</p>
+        <a class="landing-cta" href="{{ url_for('indexing_page') }}">Start indexing</a>
+      </section>
+      <section class="landing-step" aria-labelledby="search-title">
+        <h2 id="search-title">Search with <span>IRIS.</span></h2>
+        <p>Find pages from the indexed websites and see why each result appears where it does.</p>
         <a class="landing-cta" href="{{ url_for('home') }}">Start searching</a>
-      </div>
+      </section>
     </div>
 
     <section class="landing-diagram" aria-labelledby="diagram-title">

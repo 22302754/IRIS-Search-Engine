@@ -104,6 +104,28 @@ def load_rules(seeds_file, sites_file, only=None, max_pages=None):
     return rules
 
 
+def rules_for_url(url, max_pages, max_depth=3, sites_file=None):
+    """Rules for one website given on the Indexing page: start at `url`, stay on its host and under the folder
+    of its path (https://site/docs/intro.html -> everything under /docs/), skip the usual non-pages."""
+    from crawler.jobs import site_name
+
+    config = json.loads(Path(sites_file or HERE / "sites.json").read_text(encoding="utf-8"))
+    defaults = config.get("defaults", {})
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if parts.port and parts.port not in (80, 443):
+        host = f"{host}:{parts.port}"
+    path = parts.path or "/"
+    allow = ["^" + re.escape(path.rsplit("/", 1)[0] + "/")]
+    # a website we know (sites.json) keeps its own rules, if the start address is inside them
+    known = next((s for s in config.get("sites", []) if s["host"].lower() == host), {})
+    if known.get("allow") and any(re.search(pattern, path) for pattern in known["allow"]):
+        allow = known["allow"]
+    return SiteRules(name=site_name(url), host=host, start_url=url, max_pages=max_pages, max_depth=max_depth,
+                     allow=allow, deny=defaults.get("deny", []) + known.get("deny", []),
+                     language=known.get("language", defaults.get("language", "unknown")))
+
+
 # --------------------------------------------------------------------------- download filter
 class SiteLimitMiddleware:
     """Drops queued requests for NEW pages of a site that reached its size (saves time and bandwidth).
@@ -153,11 +175,15 @@ class IrisSpider(scrapy.Spider):
         "LOG_LEVEL": "INFO",
     }
 
-    def __init__(self, seeds=None, sites=None, only=None, max_pages=None, *args, **kwargs):
+    def __init__(self, seeds=None, sites=None, only=None, max_pages=None, start_url=None, max_depth=3,
+                 *args, **kwargs):
         super().__init__(*args, **kwargs)
         only = set(only.split(",")) if isinstance(only, str) and only else only
-        self.rules = load_rules(seeds or HERE / "seeds.txt", sites or HERE / "sites.json",
-                                only=only, max_pages=int(max_pages) if max_pages else None)
+        if start_url:                    # one website from the Indexing page (crawler.index_job)
+            self.rules = [rules_for_url(start_url, int(max_pages or 50), int(max_depth), sites)]
+        else:                            # the sites in seeds.txt (python -m crawler.run_crawl)
+            self.rules = load_rules(seeds or HERE / "seeds.txt", sites or HERE / "sites.json",
+                                    only=only, max_pages=int(max_pages) if max_pages else None)
         self.rules_by_name = {r.name: r for r in self.rules}
         self.dedup = Deduplicator()      # text fingerprints of all saved pages
         self.known = {}                  # url -> {"hash", "etag", "last_modified"} from earlier runs

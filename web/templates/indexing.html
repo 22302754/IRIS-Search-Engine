@@ -1,0 +1,150 @@
+{% set job = state.job %}
+{% set progress = (job.progress if job else {}) or {} %}
+{% set queue = progress.get("queue") or {} %}
+{% set status_text = {"queued": "Starting", "crawling": "Crawling", "indexing": "Building the index",
+                      "done": "Done", "stopped": "Stopped", "failed": "Failed", "interrupted": "Interrupted"} %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IRIS · Index with IRIS</title>
+  <link rel="icon" href="{{ url_for('static', filename='iris-logo.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=asset_version) }}">
+</head>
+<body class="results-view">
+  <header class="site-header results-header">
+    <a class="back-link" href="{{ url_for('landing') }}">&larr; Welcome page</a>
+    <a class="brand-lockup" href="{{ url_for('home') }}" aria-label="IRIS search">
+      <img class="brand-symbol" src="{{ url_for('static', filename='iris-logo.svg') }}" alt="">
+      <span class="brand-copy"><span class="brand-name">IRIS</span><span class="brand-descriptor">Indexing</span></span>
+    </a>
+  </header>
+
+  <main class="results-page indexing-page" data-indexing>
+    <section class="results-intro">
+      <div>
+        <p class="eyebrow">INDEX WITH IRIS</p>
+        <h1 class="history-heading">Index a website</h1>
+        <p class="sort-note">Type the address of a website. IRIS crawls it (robots.txt obeyed, one page per second),
+          builds the index, and then you can search it.</p>
+      </div>
+    </section>
+
+    {% if offline %}
+      <p class="index-error">The database is not available right now, so nothing can be indexed. Try again in a minute.</p>
+    {% endif %}
+
+    <div class="index-controls">
+      <form class="index-form" action="{{ url_for('indexing_start') }}" method="post" data-index-form>
+        <label class="visually-hidden" for="index-url">Website address</label>
+        <input id="index-url" type="text" name="url" inputmode="url" autocomplete="off" required maxlength="500"
+               placeholder="https://flask.palletsprojects.com" {% if job and job.active %}disabled{% endif %}>
+        <label class="visually-hidden" for="index-pages">Pages</label>
+        <select id="index-pages" name="max_pages" {% if job and job.active %}disabled{% endif %}>
+          {% for limit in page_limits %}<option value="{{ limit }}" {% if limit == default_limit %}selected{% endif %}>Up to {{ limit }} pages</option>{% endfor %}
+        </select>
+        <button type="submit" class="index-start" {% if job and job.active %}disabled{% endif %}>Start indexing</button>
+      </form>
+      <form action="{{ url_for('indexing_stop') }}" method="post" data-stop-form>
+        <button type="submit" class="index-stop" {% if not (job and job.active) %}disabled{% endif %}>Stop indexing</button>
+      </form>
+    </div>
+    <p class="index-error" data-index-error {% if not error %}hidden{% endif %}>{{ error }}</p>
+
+    <section class="index-job" data-job {% if not job %}hidden{% endif %} aria-live="polite">
+      <div class="index-job-head">
+        <span class="index-status" data-status="{{ job.status if job else '' }}" data-field="status">{{ status_text.get(job.status, job.status) if job else '' }}</span>
+        <div>
+          <strong data-field="site">{{ job.site if job else '' }}</strong>
+          <span class="index-job-url" data-field="url">{{ job.url if job else '' }}</span>
+        </div>
+        <span class="index-time" data-field="time">{% if job %}{{ job.seconds // 60 }}:{{ '%02d' % (job.seconds % 60) }}{% endif %}</span>
+      </div>
+      <div class="index-bar" role="progressbar" aria-label="Pages saved" aria-valuemin="0"
+           aria-valuemax="{{ job.max_pages if job else 0 }}" aria-valuenow="{{ job.pages_saved if job else 0 }}">
+        <span data-field="bar" style="width: {{ ((job.pages_saved / job.max_pages * 100) if job and job.max_pages else 0) | round | int }}%"></span>
+      </div>
+      <p class="index-message" data-field="message">
+        {% if job %}{{ job.pages_saved }} of up to {{ job.max_pages }} pages saved{% if job.error %} · {{ job.error }}{% endif %}{% endif %}
+      </p>
+
+      <dl class="index-numbers">
+        <div><dt>In the queue</dt><dd data-field="queue_size">{{ queue.get("size", 0) }}</dd></div>
+        <div><dt>Downloaded</dt><dd data-field="downloaded">{{ progress.get("downloaded", 0) }}</dd></div>
+        <div><dt>Saved</dt><dd data-field="saved">{{ progress.get("saved", 0) }}</dd></div>
+        <div><dt>Duplicate links skipped</dt><dd data-field="duplicates">{{ queue.get("duplicates", 0) }}</dd></div>
+        <div><dt>Blocked by robots.txt</dt><dd data-field="robots">{{ progress.get("robots_forbidden", 0) }}</dd></div>
+        <div><dt>Errors</dt><dd data-field="errors">{{ progress.get("errors", 0) }}</dd></div>
+      </dl>
+
+      <div class="index-queue">
+        <section>
+          <h2>Crawl queue <span class="index-count" data-field="queue_count">{{ queue.get("size", 0) }} waiting</span></h2>
+          <p class="index-help">Links found on the pages wait here. The crawler takes them from the top:
+            pages closest to the start address first (breadth-first), in the order they were found (FIFO).
+            A link that is already in the queue or was already visited is not added again.</p>
+          <ol class="index-links" data-field="queue">
+            {% for item in queue.get("next", []) %}
+              <li><span class="index-depth" title="Link steps from the start address">depth {{ item.depth }}</span><span class="index-link">{{ item.url }}</span></li>
+            {% else %}
+              <li class="index-empty">The queue is empty.</li>
+            {% endfor %}
+          </ol>
+          <p class="index-more" data-field="queue_more" {% if queue.get("size", 0) <= queue.get("next", [])|length %}hidden{% endif %}>
+            + {{ queue.get("size", 0) - queue.get("next", [])|length }} more</p>
+        </section>
+        <section>
+          <h2>Just taken from the queue</h2>
+          <p class="index-help">The newest first. Each one is downloaded, its text is saved, and its links go to the queue.</p>
+          <ul class="index-links" data-field="recent">
+            {% for item in queue.get("recent", []) %}
+              <li><span class="index-depth">depth {{ item.depth }}</span><span class="index-link">{{ item.url }}</span></li>
+            {% else %}
+              <li class="index-empty">Nothing yet.</li>
+            {% endfor %}
+          </ul>
+        </section>
+      </div>
+      <p class="index-done" data-field="done" {% if not job or job.status not in ("done", "stopped") %}hidden{% endif %}>
+        <a href="{{ url_for('home') }}">Search the indexed pages &rarr;</a></p>
+    </section>
+
+    <section class="index-sites">
+      <h2>Indexed websites</h2>
+      <table class="index-table" data-field="sites">
+        <thead><tr><th>Website</th><th>Start address</th><th>Pages</th><th>Last indexed</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+          {% for s in state.sites %}
+            <tr>
+              <td><b>{{ site_labels[s.site] }}</b></td>
+              <td class="index-link">{{ s.start_url or "" }}</td>
+              <td>{{ s.pages }}</td>
+              <td data-time="{{ s.last_indexed_at or '' }}">{{ (s.last_indexed_at or "")[:16] | replace("T", " ") }}</td>
+              <td class="index-actions">
+                <a href="{{ url_for('results', site=s.site) }}">Search</a>
+                {% if s.start_url %}
+                  <form action="{{ url_for('indexing_site', site=s.site, action='reindex') }}" method="post"><button type="submit">Re-index</button></form>
+                {% endif %}
+                <form action="{{ url_for('indexing_site', site=s.site, action='delete') }}" method="post" data-confirm="Delete {{ s.site }} and its {{ s.pages }} pages?"><button type="submit" class="danger">Delete</button></form>
+              </td>
+            </tr>
+          {% else %}
+            <tr class="index-empty-row"><td colspan="5">No website is indexed yet. Type an address above and press Start indexing.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  </main>
+
+  <footer class="site-footer results-footer">
+    <span>IRIS / INDEXING</span>
+    {% include "_nav.html" %}
+    <span>ONE PAGE PER SECOND</span>
+  </footer>
+  <script type="application/json" id="indexing-state">{{ state | tojson }}</script>
+  <script src="{{ url_for('static', filename='iris.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='indexing.js', v=asset_version) }}"></script>
+  {% include "_chat_widget.html" %}
+</body>
+</html>

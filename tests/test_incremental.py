@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 
+import pytest
 import scrapy
 from scrapy.http import HtmlResponse, Request, Response
 
@@ -94,21 +95,38 @@ def test_old_pages_count_towards_the_collection_size(tmp_path):
 
 
 def test_real_site_config_is_valid():
-    rules = load_rules(ROOT / "crawler" / "seeds.txt", ROOT / "crawler" / "sites.json")
-    assert len(rules) == 9                       # ir-book paused (server refuses connections), ciu added
-    assert all(r.accepts(r.start_url) for r in rules)
-    assert 3000 <= sum(r.max_pages for r in rules) <= 5000
+    from crawler.iris_spider import rules_for_url
+
+    config = json.loads((ROOT / "crawler" / "sites.json").read_text(encoding="utf-8"))
+    for site in config["sites"]:            # a website we know keeps its own rules when it is indexed from its home
+        start = {"ciu.edu.tr": "https://ciu.edu.tr/en", "docs.python.org": "https://docs.python.org/3/",
+                 "developer.mozilla.org": "https://developer.mozilla.org/en-US/docs/Web",
+                 "en.wikipedia.org": "https://en.wikipedia.org/wiki/Information_retrieval",
+                 "www.postgresql.org": "https://www.postgresql.org/docs/current/",
+                 "docs.scrapy.org": "https://docs.scrapy.org/en/latest/",
+                 "flask.palletsprojects.com": "https://flask.palletsprojects.com/en/stable/",
+                 "nlp.stanford.edu": "https://nlp.stanford.edu/IR-book/html/htmledition/irbook.html",
+                 }.get(site["host"], f"https://{site['host']}/")
+        rules = rules_for_url(start, 50)
+        assert rules.accepts(rules.start_url), site["host"]
+        assert [p.pattern for p in rules.allow] == site["allow"], site["host"]
 
 
 def test_ciu_rules_keep_to_the_public_english_pages():
-    rules = {r.name: r for r in load_rules(ROOT / "crawler" / "seeds.txt", ROOT / "crawler" / "sites.json")}
-    ciu = rules["ciu"]
+    from crawler.iris_spider import rules_for_url
+    from crawler.jobs import JobError, normalize_url
+
+    ciu = rules_for_url("https://ciu.edu.tr/en", 100)
+    assert ciu.name == "ciu.edu.tr"
     assert ciu.accepts("https://ciu.edu.tr/en/study/academic-calendar")
     assert ciu.accepts("https://ciu.edu.tr/en/programs/undergraduate/data-science")
     assert not ciu.accepts("https://ciu.edu.tr/tr")                          # Turkish copy of the same pages
     assert not ciu.accepts("https://sis.ciu.edu.tr/")                        # student system: never crawled
     assert not ciu.accepts("https://moodle.ciu.edu.tr/")
     assert not ciu.accepts("https://ciu.edu.tr/en/privacy-policy")
+    for address in ("https://sis.ciu.edu.tr/", "sis.ciu.edu.tr/login", "https://moodle.ciu.edu.tr/course"):
+        with pytest.raises(JobError, match="never crawls it"):            # refused on the Indexing page too
+            normalize_url(address)
 
 
 def test_html_with_wrong_content_type_is_still_read(tmp_path):

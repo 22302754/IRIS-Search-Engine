@@ -10,6 +10,10 @@ import math
 
 # What each table is for, in the order the data flows: crawl -> pages -> index -> search
 TABLES = [
+    ("indexed_sites", "Indexing page", "One row per website added on the Indexing page: its start address and page limit, "
+                                       "so it can be re-indexed."),
+    ("crawl_jobs", "Indexing page", "One row per Start indexing: the address, its status, the pages saved and the live "
+                                    "progress, with a copy of the crawl queue (JSON)."),
     ("pages", "Crawler", "One row per crawled web page: its address, title, clean text, picture and crawl dates."),
     ("terms", "Indexer", "One row per distinct word (after pre-processing) and the number of pages that contain it (df)."),
     ("postings", "Indexer", "The inverted index: one row per (word, page) pair, with how often the word is in the page (tf) "
@@ -38,7 +42,7 @@ def _row_count(cursor, table):
 
 
 def table_overview(cursor):
-    """[{name, owner, purpose, rows, estimated, columns: [(name, type)]}] for the five tables."""
+    """[{name, owner, purpose, rows, estimated, columns: [(name, type)]}] for the tables."""
     overview = []
     for name, owner, purpose in TABLES:
         if not _exists(cursor, name):

@@ -52,7 +52,7 @@
       </section>
 
       <section class="explain-block">
-        <h2>2. The five tables</h2>
+        <h2>2. The tables</h2>
         <div class="table-cards">
           {% for t in tables %}
           <article class="table-card">
@@ -71,8 +71,11 @@
           <input id="page-id" name="id" type="number" min="1" value="{{ example.page.id if example else '' }}">
           <button type="submit">Show</button>
         </form>
-        {% if error == "notfound" or not example %}
+        {% if error == "notfound" %}
           <p class="explain-warning">There is no page with this id.</p>
+        {% elif not example %}
+          <p class="explain-note">The database has no pages yet. Add a website on the
+            <a href="{{ url_for('indexing_page') }}">Indexing</a> page, and one of its pages is shown here.</p>
         {% else %}
           {% set pg = example.page %}
           <h3><code>pages</code> – the row the crawler wrote</h3>

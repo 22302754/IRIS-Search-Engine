@@ -654,3 +654,70 @@ a.page-link:hover { border-color: var(--navy); background: var(--teal-pale); }
 }
 
 .home-top .site-links { align-items: center; }
+
+/* Indexing page (/indexing) */
+.indexing-page { max-width: 1040px; }
+.index-controls { display: flex; flex-wrap: wrap; gap: 10px; margin: 22px 0 0; }
+.index-form { display: flex; flex: 1; flex-wrap: wrap; gap: 10px; min-width: 280px; }
+.index-form input { flex: 1; min-width: 220px; height: 48px; padding: 0 18px; border: 1px solid var(--line); border-radius: 24px; outline: 0; color: var(--ink); background: #fff; font: inherit; font-size: 15px; }
+.index-form input:focus { border-color: var(--teal); box-shadow: 0 1px 8px rgba(20, 34, 45, .16); }
+.index-form select { height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 24px; color: var(--ink); background: #fff; font: inherit; font-size: 14px; }
+.index-controls button { height: 48px; padding: 0 24px; border-radius: 24px; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.index-start { border: 0; color: #fff; background: var(--navy); }
+.index-stop { border: 2px solid #b4412f; color: #b4412f; background: #fff; }
+.index-stop:not(:disabled):hover { color: #fff; background: #b4412f; }
+.index-controls button:disabled, .index-form input:disabled, .index-form select:disabled { opacity: .45; cursor: not-allowed; }
+.index-controls button:focus-visible, .index-actions button:focus-visible { outline: 3px solid var(--coral); outline-offset: 2px; }
+.index-error { margin: 12px 0 0; padding: 10px 14px; border-left: 3px solid #b4412f; background: #fdecea; font-size: 14px; }
+
+.index-job { margin: 26px 0 0; padding: 20px 22px; border: 1px solid var(--line); background: var(--surface); }
+.index-job-head { display: flex; align-items: center; gap: 14px; }
+.index-job-head > div { display: flex; flex: 1; min-width: 0; flex-direction: column; }
+.index-job-url { overflow: hidden; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.index-time { color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 700; }
+.index-status { flex: 0 0 auto; padding: 5px 12px; border-radius: 14px; color: #fff; background: var(--teal); font-size: 12px; font-weight: 750; letter-spacing: .03em; text-transform: uppercase; }
+.index-status[data-status="queued"], .index-status[data-status="crawling"], .index-status[data-status="indexing"] { animation: index-pulse 1.6s ease-in-out infinite; }
+.index-status[data-status="done"] { background: #2f8a4c; }
+.index-status[data-status="stopped"] { background: #a86b12; }
+.index-status[data-status="failed"], .index-status[data-status="interrupted"] { background: #b4412f; }
+@keyframes index-pulse { 50% { opacity: .65; } }
+.index-bar { height: 10px; margin: 16px 0 0; overflow: hidden; border-radius: 5px; background: var(--teal-pale); }
+.index-bar span { display: block; height: 100%; border-radius: 5px; background: var(--teal); transition: width .6s ease; }
+.index-message { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+.index-numbers { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin: 18px 0 0; }
+.index-numbers div { padding: 10px 12px; border: 1px solid var(--line); background: #fff; }
+.index-numbers dt { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
+.index-numbers dd { margin: 4px 0 0; color: var(--navy); font-size: 24px; font-variant-numeric: tabular-nums; font-weight: 750; }
+.index-queue { display: grid; grid-template-columns: 1.25fr 1fr; gap: 18px; margin: 20px 0 0; }
+.index-queue h2, .index-sites h2 { margin: 0; color: var(--navy); font-size: 16px; }
+.index-count { margin-left: 6px; padding: 2px 9px; border-radius: 10px; color: var(--navy); background: var(--teal-pale); font-size: 12px; }
+.index-help { margin: 6px 0 10px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.index-links { max-height: 420px; margin: 0; padding: 0; overflow-y: auto; border: 1px solid var(--line); background: #fff; list-style: none; counter-reset: q; }
+ol.index-links li { counter-increment: q; }
+ol.index-links li::before { flex: 0 0 26px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; content: counter(q) "."; }
+.index-links li { display: flex; align-items: baseline; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.index-links li:first-child { background: var(--teal-pale); }
+.index-links li.index-empty { color: var(--muted); background: none; font-style: italic; }
+ol.index-links li.index-empty::before { content: none; }
+.index-depth { flex: 0 0 auto; padding: 1px 7px; border-radius: 8px; color: var(--navy); background: #eef1f3; font-size: 11px; font-weight: 700; }
+.index-link { min-width: 0; overflow-wrap: anywhere; }
+.index-more { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+.index-done { margin: 16px 0 0; font-weight: 700; }
+.index-done a { color: var(--teal); }
+
+.index-sites { margin: 34px 0 0; }
+.index-table { width: 100%; margin: 12px 0 0; border-collapse: collapse; background: var(--surface); font-size: 14px; }
+.index-table th, .index-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.index-table th { color: var(--muted); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
+.index-table td.index-link { color: var(--muted); font-size: 12.5px; }
+.index-empty-row td { color: var(--muted); font-style: italic; }
+.index-actions { white-space: nowrap; }
+.index-actions form { display: inline; }
+.index-actions a, .index-actions button { margin-left: 6px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 14px; color: var(--navy); background: #fff; font: inherit; font-size: 12.5px; font-weight: 650; text-decoration: none; cursor: pointer; }
+.index-actions a:first-child { margin-left: 0; }
+.index-actions button.danger { border-color: #e2b5ad; color: #b4412f; }
+@media (max-width: 860px) {
+  .index-numbers { grid-template-columns: repeat(3, 1fr); }
+  .index-queue { grid-template-columns: 1fr; }
+  .index-table th:nth-child(2), .index-table td:nth-child(2) { display: none; }
+}

@@ -1,0 +1,189 @@
+"""
+IRIS - run one indexing job from the Indexing page: crawl one website, then update the index.
+
+    python -m crawler.index_job 12          # job 12 of the crawl_jobs table (the web app starts this)
+    python -m crawler.index_job --build     # only update the index (after a website was deleted)
+
+While the crawl runs, the job row is updated every PROGRESS_SECONDS with the pages saved, the counts and a copy of
+the crawl queue (crawler.queue_view), and the row's stop_requested flag is checked: "Stop indexing" closes the
+spider, and the pages saved until then are still indexed, so they can be searched.
+"""
+import os
+import sys
+import tempfile
+import traceback
+from contextlib import closing
+from pathlib import Path
+
+PROGRESS_SECONDS = 1.5
+
+
+def _connect():
+    import psycopg2
+
+    from crawler.pipelines import database_url
+
+    url = database_url()
+    if not url:
+        raise RuntimeError("DATABASE_URL is not configured")
+    connection = psycopg2.connect(url, connect_timeout=15)
+    connection.autocommit = True
+    return connection
+
+
+class JobReporter:
+    """Scrapy extension: writes the job's progress to the database and stops the crawl when asked."""
+
+    def __init__(self, crawler, job_id, tracker):
+        self.crawler = crawler
+        self.job_id = job_id
+        self.tracker = tracker
+        self.connection = None
+        self.loop = None
+        self.stopping = False
+
+    def progress(self, spider):
+        stats = self.crawler.stats.get_stats() if self.crawler.stats else {}
+        site = spider.rules[0].name
+        result = spider.result[site]
+        return {
+            "queue": self.tracker.snapshot(),
+            "saved": result["new"] + result["updated"],
+            "unchanged": result["unchanged"],
+            "skipped": sum(spider.skipped.values()),
+            "skipped_reasons": dict(spider.skipped),
+            "errors": spider.errors[site],
+            "robots_forbidden": stats.get("robotstxt/forbidden", 0),
+            "downloaded": stats.get("downloader/response_count", 0),
+            "collection": spider.collection_size(site),
+        }
+
+    def report(self, spider, **extra):
+        from crawler.jobs import update_job
+
+        progress = self.progress(spider)
+        try:
+            if self.connection is None or self.connection.closed:
+                self.connection = _connect()
+            with self.connection.cursor() as cursor:
+                stop = update_job(cursor, self.job_id, pages_saved=progress["saved"], progress=progress, **extra)
+        except Exception as exc:             # a lost connection must not end the crawl
+            spider.logger.warning("Could not save the job progress: %s", exc)
+            self.connection = None
+            return
+        if stop and not self.stopping:
+            self.stopping = True
+            spider.logger.info("Stop indexing was pressed: closing the crawl.")
+            self.crawler.engine.close_spider(spider, "stopped")
+
+    def spider_opened(self, spider):
+        from twisted.internet import task
+
+        self.report(spider, status="crawling", started_at=_now())
+        self.loop = task.LoopingCall(self.report, spider)
+        self.loop.start(PROGRESS_SECONDS, now=False)
+
+    def spider_closed(self, spider, reason):
+        if self.loop is not None and self.loop.running:
+            self.loop.stop()
+        self.report(spider)
+        if self.connection is not None:
+            self.connection.close()
+
+
+def _now():
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc)
+
+
+def crawl(job, workdir):
+    """Run the crawl of one job in this process; returns the Scrapy finish reason."""
+    from scrapy import signals
+    from scrapy.crawler import CrawlerProcess
+    from scrapy.settings import Settings
+
+    from crawler.iris_spider import IrisSpider
+    from crawler.jobs import MAX_DEPTH
+    from crawler.queue_view import ObservedScheduler, QueueTracker
+
+    tracker = QueueTracker()
+    ObservedScheduler.tracker = tracker
+    settings = Settings()
+    settings.setdict({
+        "SCHEDULER": "crawler.queue_view.ObservedScheduler",
+        "IRIS_JSONL_FILE": str(Path(workdir) / "pages.jsonl"),
+        "IRIS_STATS_FILE": str(Path(workdir) / "crawl_stats.json"),
+        "LOG_LEVEL": os.environ.get("IRIS_JOB_LOG_LEVEL", "INFO"),
+        "TELNETCONSOLE_ENABLED": False,
+        # one website, one request at a time anyway (CONCURRENT_REQUESTS_PER_DOMAIN = 1); with 1 here the engine
+        # takes a link from the scheduler only when the previous download is done, so the links waiting stay in
+        # the scheduler's queue, where QueueTracker sees them (otherwise they would wait inside the downloader)
+        "CONCURRENT_REQUESTS": 1,
+    }, priority="cmdline")
+    if os.environ.get("IRIS_JOB_DELAY"):                       # tests crawl a local site faster
+        settings.set("DOWNLOAD_DELAY", float(os.environ["IRIS_JOB_DELAY"]), priority="cmdline")
+    process = CrawlerProcess(settings=settings, install_root_handler=True)
+    crawler = process.create_crawler(IrisSpider)
+    reporter = JobReporter(crawler, job["id"], tracker)
+    crawler.signals.connect(reporter.spider_opened, signal=signals.spider_opened)
+    crawler.signals.connect(reporter.spider_closed, signal=signals.spider_closed)
+    process.crawl(crawler, start_url=job["url"], max_pages=job["max_pages"], max_depth=MAX_DEPTH)
+    process.start()
+    stats = crawler.stats.get_stats() if crawler.stats else {}
+    return stats.get("finish_reason")
+
+
+def run_job(job_id):
+    from crawler.jobs import finish_site, get_job, update_job
+    from indexer.build import build_index
+
+    with closing(_connect()) as connection, connection.cursor() as cursor:
+        job = get_job(cursor, job_id)
+    if job is None or job["status"] != "queued":
+        print(f"Job {job_id} is not waiting to run.", file=sys.stderr)
+        return 1
+
+    try:
+        with tempfile.TemporaryDirectory(prefix=f"iris-job-{job_id}-") as workdir:
+            reason = crawl(job, workdir)
+        with closing(_connect()) as connection, connection.cursor() as cursor:
+            update_job(cursor, job_id, status="indexing")
+        result = build_index()
+        final = "stopped" if reason == "stopped" else "done"
+        with closing(_connect()) as connection, connection.cursor() as cursor:
+            current = get_job(cursor, job_id)
+            progress = dict(current["progress"] or {})
+            progress["index"] = {key: result.get(key) for key in ("mode", "changed_pages", "documents", "terms",
+                                                                   "postings", "seconds")}
+            if reason not in ("finished", "stopped"):
+                progress["finish_reason"] = reason
+            update_job(cursor, job_id, status=final, finished_at=_now(), progress=progress)
+            finish_site(cursor, job["site"], job["url"], job["max_pages"])
+        print(f"Job {job_id}: {final} ({reason}); index {result.get('mode')} in {result.get('seconds')} s.")
+        return 0
+    except Exception as exc:
+        traceback.print_exc()
+        try:
+            with closing(_connect()) as connection, connection.cursor() as cursor:
+                update_job(cursor, job_id, status="failed", finished_at=_now(), error=str(exc)[:500])
+        except Exception:
+            traceback.print_exc()
+        return 1
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv == ["--build"]:
+        from indexer.build import build_index
+
+        print(build_index())
+        return 0
+    if len(argv) != 1 or not argv[0].isdigit():
+        print(__doc__, file=sys.stderr)
+        return 2
+    return run_job(int(argv[0]))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

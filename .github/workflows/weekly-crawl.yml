@@ -1,4 +1,5 @@
-# IRIS - incremental re-crawl of the shared cloud database.
+# IRIS - incremental re-crawl of the shared cloud database: every website added on the Indexing page is
+# re-indexed with its saved start address and page limit (python -m crawler.reindex_sites).
 # Every Monday and Thursday 05:00 Cyprus time (02:00 UTC), and on demand from the Actions tab ("Run workflow").
 # Needs one repository secret: DATABASE_URL = the Supabase session pooler connection string.
 # Twice a week, because the free Supabase project pauses after 7 days without activity: with one run on
@@ -64,8 +65,8 @@ jobs:
         continue-on-error: true          # what was saved stays saved; the crawl and the index still run
         run: python -m crawler.refresh_emphasis
 
-      - name: Crawl -> report -> index
-        run: python run_pipeline.py
+      - name: Re-index the websites added on the Indexing page
+        run: python -m crawler.reindex_sites
 
       - name: Data-quality check
         run: python -m infra.check_quality --source db --out docs/data-quality.md
@@ -73,7 +74,6 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          if [ -f docs/crawl-report.md ]; then cat docs/crawl-report.md >> "$GITHUB_STEP_SUMMARY"; fi
           if [ -f docs/data-quality.md ]; then head -n 12 docs/data-quality.md >> "$GITHUB_STEP_SUMMARY"; fi
 
       - name: Keep the reports and the backup (30 days)
@@ -82,9 +82,7 @@ jobs:
         with:
           name: weekly-crawl-${{ github.run_number }}
           path: |
-            docs/crawl-report.md
             docs/data-quality.md
-            crawler/output/crawl_stats.json
             backups/
           retention-days: 30
           if-no-files-found: warn

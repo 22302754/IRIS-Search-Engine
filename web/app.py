@@ -2,6 +2,9 @@ import json
 import math
 import os
 import re
+import subprocess
+import sys
+import tempfile
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
@@ -32,8 +35,7 @@ app.config["CIU_USE_PGVECTOR"] = os.environ.get("IRIS_CIU_PGVECTOR") == "1"
 def static_version():
     """Bust the browser cache when any of the versioned assets changes."""
     folder = os.path.join(app.root_path, "static")
-    assets = ("style.css", "ciu.css", "iris.js", "chat.js", "chat.css", "index-demo.css", "index-demo.js")
-    stamps = [os.path.getmtime(os.path.join(folder, name)) for name in assets
+    stamps = [os.path.getmtime(os.path.join(folder, name)) for name in ("style.css", "ciu.css", "iris.js", "chat.js", "chat.css", "indexing.js", "landing.css")
               if os.path.exists(os.path.join(folder, name))]
     return {"asset_version": int(max(stamps)) if stamps else 0, "chat_greeting": CHAT_MESSAGES["greeting"]}
 app.jinja_env.filters["highlight"] = lambda value, query: highlight(value, query)
@@ -112,16 +114,26 @@ def _connection_pool(database_url):
     return _POOL
 
 
-SITE_LABELS = {
+class SiteLabels(dict):
+    """Display names of websites. Websites added on the Indexing page are shown by their name (the host)."""
+
+    def __missing__(self, site):
+        return site
+
+
+# names of the websites crawled before the Indexing page existed (older saved searches still use them)
+SITE_LABELS = SITE_LABELS_FIXED = SiteLabels({
     "books": "Books to Scrape", "quotes": "Quotes to Scrape", "python-docs": "Python docs", "mdn": "MDN Web Docs",
     "ir-book": "IR textbook (Stanford)", "wikipedia": "Wikipedia", "postgresql-docs": "PostgreSQL docs",
     "scrapy-docs": "Scrapy docs", "flask-docs": "Flask docs", "ciu": "CIU website",
-}
+})
+CIU_SITES = ("ciu", "ciu.edu.tr")
+_SITE_NAME = re.compile(r"^[a-z0-9][a-z0-9.\-]*(:\d+)?$")
 
 
 def _site_param():
-    site = request.args.get("site", "").strip()
-    return site if site in SITE_LABELS else ""
+    site = request.args.get("site", "").strip().lower()
+    return site if len(site) <= 100 and _SITE_NAME.match(site) else ""
 
 
 def _run_search(connection, query, page, site=""):
@@ -227,7 +239,7 @@ def execute_search(query, page=1, site=""):
 
 
 _NUMBERS_CACHE = {"at": None, "value": None}
-NUMBERS_SECONDS = 600            # the collection changes twice a week; ten minutes old is fresh enough
+NUMBERS_SECONDS = 60             # a website can be indexed from the Indexing page at any time
 NUMBERS_RETRY_SECONDS = 60       # after a failure, the start page does not wait for the database again at once
 
 
@@ -372,47 +384,10 @@ def history_page():
 @app.route("/how-it-works")
 def how_it_works():
     """How results are sorted: crawl -> index -> rank, the score formula and the size of the collection."""
-    return render_template("how_it_works.html", numbers=collection_numbers(), site_count=len(SITE_LABELS),
+    numbers = collection_numbers()
+    return render_template("how_it_works.html", numbers=numbers, site_count=(numbers or {}).get("sites", 0),
                            title_bonus=TITLE_BONUS, format_bonus=FORMAT_BONUS, navigation_factor=NAVIGATION_FACTOR,
                            url_bonus=URL_BONUS)
-
-
-def _catalog_address_matches(address):
-    """Search the offline CIU links by URL, with each destination shown once."""
-    from ranker.search import address_of
-
-    catalog, _ = _campus_catalog()
-    matches = {}
-    for document in catalog["documents"]:
-        url = document["url"]
-        normalized = address_of(url)
-        if normalized and address in normalized:
-            matches.setdefault(normalized, {
-                "title": document["title"], "url": url, "exact": normalized == address,
-            })
-    ordered = sorted(matches.values(), key=lambda item: (not item["exact"], len(item["url"]), item["url"]))
-    return len(ordered), ordered[:PER_PAGE]
-
-
-@app.post("/index/lookup")
-def index_lookup():
-    """Look up an address in the stored index for the interactive walkthrough."""
-    from ranker.search import address_of, search_address
-
-    data = request.get_json(silent=True)
-    url = data.get("url") if isinstance(data, dict) else None
-    address = address_of(url.split("#", 1)[0]) if isinstance(url, str) and len(url) <= 2048 else None
-    if not address:
-        return jsonify(error="Enter a valid web address, such as https://ciu.edu.tr."), 400
-
-    try:
-        total, pages = _with_connection(lambda connection: search_address(connection, address, per_page=PER_PAGE))
-    except SearchBackendUnavailable:
-        total, results = _catalog_address_matches(address)
-        return jsonify(address=address, source="campus", total=total, results=results)
-
-    results = [{"title": page["title"], "url": page["url"], "exact": page["score"] == 1.0} for page in pages]
-    return jsonify(address=address, source="web", total=total, results=results)
 
 
 @app.route("/database")
@@ -451,7 +426,7 @@ def results():
     campus_hits = []
     campus_correction = None
     calendar_checked = None
-    if query and (not site or site == "ciu"):
+    if query and (not site or site in CIU_SITES):
         catalog, index = _campus_catalog()
         campus_result = _campus_search(query, index)
         # A partial word overlap alone is useful in CIU Search, but too broad for Web search.
@@ -600,6 +575,133 @@ def chat_api():
     if not question:
         return jsonify({"error": "empty question"}), 400
     return jsonify(chat_reply(question))
+
+
+# --------------------------------------------------------------------------- Indexing page
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _launch_job(arguments):
+    """Start `python -m crawler.index_job <arguments>` as its own process, so this request returns at once.
+    Tests replace it with app.config["INDEXING_LAUNCHER"]."""
+    launcher = app.config.get("INDEXING_LAUNCHER")
+    if launcher is not None:
+        return launcher(arguments)
+    log = open(os.path.join(tempfile.gettempdir(), "iris-index-jobs.log"), "ab")
+    subprocess.Popen([sys.executable, "-m", "crawler.index_job", *arguments], cwd=ROOT, stdout=log,
+                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+    log.close()
+
+
+def _same_origin():
+    """Refuse buttons pressed on another website (a form there could otherwise start indexing here)."""
+    from urllib.parse import urlsplit
+
+    origin = request.headers.get("Origin")
+    return not origin or urlsplit(origin).netloc == request.host
+
+
+def _indexing_answer(payload, status=200):
+    """JSON for the page's script; a plain form post (no JavaScript) goes back to the Indexing page."""
+    if request.accept_mimetypes.best == "application/json" or request.is_json:
+        return jsonify(payload), status
+    from flask import redirect, url_for
+
+    target = url_for("indexing_page", error=payload.get("error")) if payload.get("error") else url_for("indexing_page")
+    return redirect(target, code=303)
+
+
+def _jobs_call(work):
+    from crawler import jobs
+
+    def run(connection):
+        with connection.cursor() as cursor:
+            return work(jobs, cursor)
+    return _with_connection(run)
+
+
+def _start_job(url, max_pages):
+    from crawler import jobs
+
+    allow_private = bool(app.config.get("INDEXING_ALLOW_PRIVATE"))
+    url = jobs.normalize_url(url, allow_private=allow_private)
+    job_id = _jobs_call(lambda module, cursor: module.create_job(cursor, url, module.page_limit(max_pages)))
+    _launch_job([str(job_id)])
+    _NUMBERS_CACHE.update(at=None)
+    return job_id
+
+
+@app.route("/indexing")
+def indexing_page():
+    """Index with IRIS: give a web address, IRIS crawls and indexes that website; watch the crawl queue live."""
+    from crawler.jobs import DEFAULT_PAGE_LIMIT, PAGE_LIMITS
+
+    try:
+        state = _jobs_call(lambda module, cursor: module.status(cursor))
+        offline = False
+    except SearchBackendUnavailable:
+        state, offline = {"job": None, "sites": []}, True
+    return render_template("indexing.html", state=state, offline=offline, page_limits=PAGE_LIMITS,
+                           default_limit=DEFAULT_PAGE_LIMIT, error=request.args.get("error", "")[:300],
+                           site_labels=SITE_LABELS)
+
+
+@app.get("/indexing/status")
+def indexing_status():
+    try:
+        return jsonify(_jobs_call(lambda module, cursor: module.status(cursor)))
+    except SearchBackendUnavailable:
+        return jsonify({"error": "The database is not available right now."}), 503
+
+
+@app.post("/indexing/start")
+def indexing_start():
+    from crawler.jobs import JobError
+
+    if not _same_origin():
+        return jsonify({"error": "Not allowed."}), 403
+    data = request.get_json(silent=True) or request.form
+    try:
+        job_id = _start_job(data.get("url", ""), data.get("max_pages"))
+    except JobError as exc:
+        return _indexing_answer({"error": str(exc)}, 409 if "already" in str(exc) else 400)
+    except SearchBackendUnavailable:
+        return _indexing_answer({"error": "The database is not available right now."}, 503)
+    return _indexing_answer({"job_id": job_id}, 202)
+
+
+@app.post("/indexing/stop")
+def indexing_stop():
+    if not _same_origin():
+        return jsonify({"error": "Not allowed."}), 403
+    try:
+        stopping = _jobs_call(lambda module, cursor: module.request_stop(cursor))
+    except SearchBackendUnavailable:
+        return _indexing_answer({"error": "The database is not available right now."}, 503)
+    return _indexing_answer({"stopping": stopping})
+
+
+@app.post("/indexing/sites/<site>/<action>")
+def indexing_site(site, action):
+    """Re-index a website with its saved address and page limit, or delete it from the collection."""
+    from crawler.jobs import JobError
+
+    if not _same_origin():
+        return jsonify({"error": "Not allowed."}), 403
+    try:
+        if action == "reindex":
+            url, max_pages = _jobs_call(lambda module, cursor: module.site_settings(cursor, site))
+            return _indexing_answer({"job_id": _start_job(url, max_pages)}, 202)
+        if action == "delete":
+            removed = _jobs_call(lambda module, cursor: module.delete_site(cursor, site))
+            _launch_job(["--build"])                  # remove the deleted pages' words from the index
+            _NUMBERS_CACHE.update(at=None)
+            return _indexing_answer({"deleted_pages": removed})
+    except JobError as exc:
+        return _indexing_answer({"error": str(exc)}, 409)
+    except SearchBackendUnavailable:
+        return _indexing_answer({"error": "The database is not available right now."}, 503)
+    return jsonify({"error": "Unknown action."}), 404
 
 
 if __name__ == "__main__":

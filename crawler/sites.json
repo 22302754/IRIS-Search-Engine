@@ -1,5 +1,5 @@
 {
-  "_comment": "Per-site crawl rules. Start URLs come from seeds.txt; each seed is matched to a site here by its host. max_pages = target size of the collection for that site (pages already saved count towards it, so a re-crawl with the same limits only checks old pages for changes and raising a limit grows the collection). max_depth = link steps from the seed. allow / deny are regular expressions matched against the URL path: a link is followed only if it matches one 'allow' pattern and no 'deny' pattern. language = value used when a page does not declare its language. A seed with no entry here uses 'defaults' and stays under the seed's own path.",
+  "_comment": "Per-site crawl rules. Start URLs come from seeds.txt; each seed is matched to a site here by its host. max_pages = target size of the collection for that site (pages already saved count towards it, so a re-crawl with the same limits only checks old pages for changes and raising a limit grows the collection). max_depth = link steps from the seed. allow / deny are regular expressions matched against the URL path: a link is followed only if it matches one 'allow' pattern and no 'deny' pattern. language = value used when a page does not declare its language. A seed with no entry here uses 'defaults' and stays under the seed's own path. Since December 2026 the websites come from the Indexing page; a site listed here still gets its allow/deny rules (with the page limit chosen on the page), so e.g. CIU stays on the public English pages.",
   "defaults": {
     "max_pages": 200,
     "max_depth": 3,
@@ -136,5 +136,12 @@
         "/(search|login|logout)(/|$)"
       ]
     }
-  ]
+  ],
+  "never_index": [
+    "sis.ciu.edu.tr",
+    "moodle.ciu.edu.tr",
+    "online.ciu.edu.tr",
+    "mail.ciu.edu.tr"
+  ],
+  "_comment_never_index": "Hosts that the Indexing page refuses: student systems behind a login, with personal data. They may be linked, never crawled."
 }

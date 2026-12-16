@@ -226,9 +226,9 @@ def test_no_results_state(monkeypatch):
     assert "No results found" in response.get_data(as_text=True)
 
 
-def test_empty_query_shows_no_results():
+def test_empty_query_goes_back_to_the_search_box():
     response = get_page("/results?q=")
-    assert "No results found" in response.get_data(as_text=True)
+    assert response.status_code == 302 and response.headers["Location"].endswith("/search-engine")
 
 
 def test_results_show_backend_unavailable_state(monkeypatch):

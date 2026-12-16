@@ -726,3 +726,6 @@ ol.index-links li.index-empty::before { content: none; }
 .did-you-mean a { color: var(--teal); text-decoration: none; }
 .did-you-mean a:hover { text-decoration: underline; }
 
+
+.home-site { margin: 14px 0 0; color: var(--muted); font-size: 14px; text-align: center; }
+.home-site a { color: var(--teal); }

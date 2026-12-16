@@ -32,6 +32,11 @@
       <div class="home-buttons">
         <button type="submit">IRIS Search</button>
       </div>
+      {% if site and indexed_sites() > 1 %}
+        <input type="hidden" name="site" value="{{ site }}">
+        <p class="home-site">Searching only in <b>{{ site_labels[site] }}</b> ·
+          <a href="{{ url_for('home') }}">search all indexed websites</a></p>
+      {% endif %}
     </form>
   </main>
 

@@ -281,6 +281,34 @@ def collection_numbers():
     return value
 
 
+_SITE_COUNT = {"at": None, "value": 0}
+SITE_COUNT_SECONDS = 10
+
+
+def indexed_site_count():
+    """How many websites have pages. "Search all indexed websites" only makes sense with two or more."""
+    if app.config.get("SEARCH_PROVIDER") is not None or not os.environ.get("DATABASE_URL"):
+        return 0
+    if _SITE_COUNT["at"] is not None and perf_counter() - _SITE_COUNT["at"] < SITE_COUNT_SECONDS:
+        return _SITE_COUNT["value"]
+
+    def work(connection):
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT count(DISTINCT site) FROM pages")
+            return cursor.fetchone()[0]
+    try:
+        value = int(_with_connection(work))
+    except Exception:
+        value = 0
+    _SITE_COUNT.update(at=perf_counter(), value=value)
+    return value
+
+
+@app.context_processor
+def _site_count_for_templates():
+    return {"indexed_sites": indexed_site_count}
+
+
 @app.route("/")
 def landing():
     return render_template("landing.html")
@@ -290,7 +318,8 @@ def landing():
 def home():
     """Start page, simple like a web search engine: the logo and one search box (with your recent searches and
     suggestions while typing). A search goes straight to /results."""
-    return render_template("start.html")
+    site = _site_param()
+    return render_template("start.html", site=site, site_labels=SITE_LABELS)
 
 
 @lru_cache(maxsize=1)
@@ -481,6 +510,10 @@ def results():
     campus_hits = []
     campus_correction = None
     calendar_checked = None
+    if not query:                                 # nothing typed (e.g. "Search" next to a website): ask for words
+        from flask import redirect, url_for
+
+        return redirect(url_for("home", site=site or None))
     if query and (not site or site in CIU_SITES):
         catalog, index = _campus_catalog()
         campus_result = _campus_search(query, index)

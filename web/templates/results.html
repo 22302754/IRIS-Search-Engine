@@ -38,7 +38,7 @@
         {% elif total %}<p class="sort-note">Sorted by score, highest first · score = cosine similarity + title bonus + formatting bonus ·
           <a href="{{ url_for('how_it_works') }}">how scores work</a></p>{% endif %}
         {% if did_you_mean %}<p class="did-you-mean">Did you mean <a href="{{ url_for('results', q=did_you_mean, site=site or None) }}"><b><i>{{ did_you_mean }}</i></b></a>?</p>{% endif %}
-        {% if site %}<p class="site-filter">Only in <b>{{ site_labels[site] }}</b> · <a href="{{ url_for('results', q=query) }}">search all sites</a></p>{% endif %}
+        {% if site and indexed_sites() > 1 %}<p class="site-filter">Only in <b>{{ site_labels[site] }}</b> · <a href="{{ url_for('results', q=query) }}">search all indexed websites</a></p>{% endif %}
       </div>
       <p class="result-count">
         {% if search_error and campus_hits %}

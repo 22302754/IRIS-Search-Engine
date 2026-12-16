@@ -161,7 +161,8 @@ def run_job(job_id):
                                                                    "postings", "seconds")}
             if reason not in ("finished", "stopped"):
                 progress["finish_reason"] = reason
-            update_job(cursor, job_id, status=final, finished_at=_now(), progress=progress)
+            ended = {} if current["finished_at"] else {"finished_at": _now()}   # a stop already set the time
+            update_job(cursor, job_id, status=final, progress=progress, **ended)
             finish_site(cursor, job["site"], job["url"], job["max_pages"])
         print(f"Job {job_id}: {final} ({reason}); index {result.get('mode')} in {result.get('seconds')} s.")
         return 0

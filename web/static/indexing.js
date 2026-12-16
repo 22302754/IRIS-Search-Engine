@@ -13,6 +13,7 @@
   var STATUS = { queued: "Starting", crawling: "Crawling", indexing: "Building the index", done: "Done",
                  stopped: "Stopped", failed: "Failed", interrupted: "Interrupted" };
   var timer = null;
+  var stoppedClock = null;
   var lastActive = false;
 
   function field(name) { return root.querySelector('[data-field="' + name + '"]'); }
@@ -114,7 +115,8 @@
     status.setAttribute("data-status", stopped ? "stopped" : job.status);
     setText("site", job.site);
     setText("url", job.url);
-    setText("time", clock(job.seconds));
+    setText("time", stoppedClock && job.active ? stoppedClock : clock(job.seconds));
+    if (!job.active) { stoppedClock = null; }
     var share = job.max_pages ? Math.min(100, Math.round(job.pages_saved / job.max_pages * 100)) : 0;
     field("bar").style.width = (job.status === "done" ? 100 : share) + "%";
     var message = job.pages_saved + " of up to " + job.max_pages + " pages saved";
@@ -188,6 +190,7 @@
     var status = field("status");                              // Stop means stop: show it before the answer
     status.textContent = "Stopped";
     status.setAttribute("data-status", "stopped");
+    stoppedClock = field("time").textContent;                 // the clock stops when Stop is pressed
     post("/indexing/stop").then(refresh).catch(function (error) { showError(error.message); });
   });
 

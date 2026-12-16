@@ -46,7 +46,7 @@ The names, table columns and JSON format that connect the modules are fixed in
 | Page | What it shows |
 | --- | --- |
 | Welcome (`/`) | **Index with IRIS** (Start indexing) above **Search with IRIS** (Start searching) |
-| [Indexing](https://iris-search-re83.onrender.com/indexing) (`/indexing`) | Type a website's address and choose up to 20, 50, 100 or 200 pages, then **Start indexing**. The crawl runs in the background and the page shows it live: progress, the **crawl queue** (the links waiting, in the order they will be visited: breadth-first, then first-in-first-out), the links just taken from it, duplicates skipped, pages blocked by robots.txt. **Stop indexing** ends the crawl at any time; the pages saved until then are still indexed. Indexed websites can be searched, re-indexed or deleted |
+| [Indexing](https://iris-search-re83.onrender.com/indexing) (`/indexing`) | Type a website's address and choose up to 20, 50, 100 or 200 pages, then **Start indexing**. The crawl runs in the background and the page shows it live: progress, the **crawl queue** (the links waiting, in the order they will be visited: breadth-first, then first-in-first-out), the links just taken from it, duplicates skipped, pages blocked by robots.txt. **Stop indexing** ends the crawl at any time; the pages saved until then are still indexed. Indexed websites can be searched (one website, or all of them once two or more are indexed), re-indexed or deleted |
 | Search engine (`/search-engine`) | The IRIS search box with recent searches and suggestions from campus links and indexed pages |
 | Ask IRIS (floating chat button, bottom right of every page) | A chat assistant: ask a question in plain words and get the best sentences from the crawled pages, each with a link to its page. The conversation stays open while you move between pages; [`/chat`](https://iris-search-re83.onrender.com/chat) shows it on a full page |
 | Results | Relevant official CIU links or dates above the ranked web results, with up to 10 web results per page |
@@ -124,7 +124,7 @@ ranked by TF-IDF and cosine similarity.
 | Ask IRIS – floating chat assistant that answers with sentences from the crawled pages (faster sentence scoring by Yazen) | Team | ✅ after week 6 |
 | Did you mean (spelling correction from the index), "exact phrase" search | Team | ✅ December |
 | Pictures next to the results | Team | ✅ |
-| Tests on every pull request (GitHub Actions) | Elpi | ✅ 384 tests ([testing](docs/report/testing-section.md)) |
+| Tests on every pull request (GitHub Actions) | Elpi | ✅ 386 tests ([testing](docs/report/testing-section.md)) |
 | Public website (Render) – 20 of 20 test queries under 1 s, median 189 ms | Mohammed | ✅ [iris-search-re83.onrender.com](https://iris-search-re83.onrender.com) |
 
 ## Roadmap
@@ -151,7 +151,7 @@ IRIS-Search-Engine/
 ├── ranker/             rank(query, k): TF-IDF + cosine similarity; check of the 20 test queries
 ├── web/                Flask app: start page, results, history, assistant (/chat), /explain, /how-it-works, /database, /search and /suggest APIs
 ├── infra/              backup, restore, data-quality check, smoke test
-├── tests/              384 pytest tests for every module
+├── tests/              386 pytest tests for every module
 ├── docs/               requirements, contracts, schema, test queries, meeting notes
 │   ├── report/         draft sections of the final report
 │   └── weekly/         weekly submission notes

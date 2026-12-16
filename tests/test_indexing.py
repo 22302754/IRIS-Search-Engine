@@ -250,3 +250,29 @@ def test_stop_indexing_ends_the_crawl_and_keeps_what_was_saved(database, local_s
     assert job["status"] == "stopped"
     assert job["pages_saved"] < len(SITE)
     assert jobs.status(cursor)["sites"][0]["site"] == jobs.site_name(local_site)
+
+
+def test_search_with_no_words_goes_back_to_the_search_box():
+    empty = app.test_client().get("/results?site=flask.palletsprojects.com")    # no "Results for ''"
+    assert empty.status_code == 302 and empty.headers["Location"].endswith("/search-engine?site=flask.palletsprojects.com")
+
+
+def test_search_all_websites_appears_only_with_two_or_more_websites(database, monkeypatch, local_site):
+    client = app.test_client()
+    cursor = database["cursor"]
+
+    def add(site):
+        cursor.execute("INSERT INTO pages (url, site, title, text, word_count) VALUES (%s, %s, 'A', 'alpha text', 2)",
+                       (f"https://{site}/1", site))
+        monkeypatch.setitem(web_app._SITE_COUNT, "at", None)
+
+    add("a.example")                                   # one website: searching it is searching everything
+    html = client.get("/search-engine?site=a.example").get_data(as_text=True)
+    assert 'name="site"' not in html and "search all indexed websites" not in html
+    assert "search all indexed websites" not in client.get("/results?q=alpha&site=a.example").get_data(as_text=True)
+
+    add("b.example")                                   # two websites: one of them, or all of them
+    html = client.get("/search-engine?site=a.example").get_data(as_text=True)
+    assert '<input type="hidden" name="site" value="a.example">' in html
+    assert "Searching only in <b>a.example</b>" in html and "search all indexed websites" in html
+    assert "search all indexed websites" in client.get("/results?q=alpha&site=a.example").get_data(as_text=True)

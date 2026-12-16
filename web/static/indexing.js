@@ -78,7 +78,7 @@
       tr.appendChild(el("td", null, site.last_indexed_at ? new Date(site.last_indexed_at).toLocaleString() : ""));
       var actions = el("td", "index-actions");
       var search = el("a", null, "Search");
-      search.href = "/results?site=" + encodeURIComponent(site.site);
+      search.href = "/search-engine?site=" + encodeURIComponent(site.site);
       actions.appendChild(search);
       if (site.start_url) {
         var again = el("button", null, "Re-index");

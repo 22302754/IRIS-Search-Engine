@@ -122,7 +122,7 @@
               <td>{{ s.pages }}</td>
               <td data-time="{{ s.last_indexed_at or '' }}">{{ (s.last_indexed_at or "")[:16] | replace("T", " ") }}</td>
               <td class="index-actions">
-                <a href="{{ url_for('results', site=s.site) }}">Search</a>
+                <a href="{{ url_for('home', site=s.site) }}">Search</a>
                 {% if s.start_url %}
                   <form action="{{ url_for('indexing_site', site=s.site, action='reindex') }}" method="post"><button type="submit">Re-index</button></form>
                 {% endif %}

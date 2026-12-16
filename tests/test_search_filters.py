@@ -159,7 +159,10 @@ def test_api_site_filter(monkeypatch):
 
 
 def test_results_page_shows_site_filter_from_the_address_and_details(monkeypatch):
+    import web.app as web
+
     monkeypatch.setitem(app.config, "SEARCH_PROVIDER", lambda query: RECORDS)
+    monkeypatch.setattr(web, "indexed_site_count", lambda: 2)     # "Only in ..." needs two or more websites
     page = app.test_client().get("/results?q=x&site=wikipedia").get_data(as_text=True)
     assert "<select" not in page                                  # no site menu on the page (supervisor)
     assert "Only in <b>Wikipedia</b>" in page

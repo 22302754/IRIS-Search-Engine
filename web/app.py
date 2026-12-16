@@ -32,7 +32,8 @@ app.config["CIU_USE_PGVECTOR"] = os.environ.get("IRIS_CIU_PGVECTOR") == "1"
 def static_version():
     """Bust the browser cache when any of the versioned assets changes."""
     folder = os.path.join(app.root_path, "static")
-    stamps = [os.path.getmtime(os.path.join(folder, name)) for name in ("style.css", "ciu.css", "iris.js", "chat.js", "chat.css")
+    assets = ("style.css", "ciu.css", "iris.js", "chat.js", "chat.css", "index-demo.css", "index-demo.js")
+    stamps = [os.path.getmtime(os.path.join(folder, name)) for name in assets
               if os.path.exists(os.path.join(folder, name))]
     return {"asset_version": int(max(stamps)) if stamps else 0, "chat_greeting": CHAT_MESSAGES["greeting"]}
 app.jinja_env.filters["highlight"] = lambda value, query: highlight(value, query)
@@ -374,6 +375,44 @@ def how_it_works():
     return render_template("how_it_works.html", numbers=collection_numbers(), site_count=len(SITE_LABELS),
                            title_bonus=TITLE_BONUS, format_bonus=FORMAT_BONUS, navigation_factor=NAVIGATION_FACTOR,
                            url_bonus=URL_BONUS)
+
+
+def _catalog_address_matches(address):
+    """Search the offline CIU links by URL, with each destination shown once."""
+    from ranker.search import address_of
+
+    catalog, _ = _campus_catalog()
+    matches = {}
+    for document in catalog["documents"]:
+        url = document["url"]
+        normalized = address_of(url)
+        if normalized and address in normalized:
+            matches.setdefault(normalized, {
+                "title": document["title"], "url": url, "exact": normalized == address,
+            })
+    ordered = sorted(matches.values(), key=lambda item: (not item["exact"], len(item["url"]), item["url"]))
+    return len(ordered), ordered[:PER_PAGE]
+
+
+@app.post("/index/lookup")
+def index_lookup():
+    """Look up an address in the stored index for the interactive walkthrough."""
+    from ranker.search import address_of, search_address
+
+    data = request.get_json(silent=True)
+    url = data.get("url") if isinstance(data, dict) else None
+    address = address_of(url.split("#", 1)[0]) if isinstance(url, str) and len(url) <= 2048 else None
+    if not address:
+        return jsonify(error="Enter a valid web address, such as https://ciu.edu.tr."), 400
+
+    try:
+        total, pages = _with_connection(lambda connection: search_address(connection, address, per_page=PER_PAGE))
+    except SearchBackendUnavailable:
+        total, results = _catalog_address_matches(address)
+        return jsonify(address=address, source="campus", total=total, results=results)
+
+    results = [{"title": page["title"], "url": page["url"], "exact": page["score"] == 1.0} for page in pages]
+    return jsonify(address=address, source="web", total=total, results=results)
 
 
 @app.route("/database")

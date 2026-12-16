@@ -27,10 +27,85 @@ def search_results(monkeypatch):
     return records
 
 
-def test_landing_page_links_to_search():
+def test_landing_page_links_to_search(search_results):
     response = get_page("/")
     assert response.status_code == 200
-    assert b'<a class="landing-cta" href="/search-engine">Start searching</a>' in response.data
+    page = response.data
+    intro_start = page.index(b'<div class="landing-intro">')
+    diagram_start = page.index(b'<section class="landing-diagram"')
+    intro = page[intro_start:diagram_start]
+
+    index_start = intro.index(b'<div class="landing-index">')
+    index_end = intro.index(b"</div>", index_start)
+    index_section = intro[index_start:index_end]
+    index_link = b'<a class="landing-cta" href="/how-it-works#index">Index</a>'
+    assert index_section.index(b"<h2>Index with <span>IRIS</span></h2>") < index_section.index(b"<p>")
+    assert index_section.index(b"</p>") < index_section.index(index_link)
+
+    search_start = intro.index(b'<div class="landing-search">', index_end)
+    search_end = intro.index(b"</div>", search_start)
+    search_section = intro[search_start:search_end]
+    search_link = b'<a class="landing-cta" href="/search-engine">Start searching</a>'
+    assert search_section.index(b"<h1>Search with <span>IRIS</span></h1>") < search_section.index(b"<p>")
+    assert search_section.index(b"</p>") < search_section.index(search_link)
+
+    explanation = get_page("/how-it-works")
+    assert explanation.status_code == 200
+    demo = explanation.data.split(b'id="index"', 1)[1].split(b"</section>", 1)[0]
+    assert b'action="/index/lookup"' in demo
+    assert b'name="url"' in demo
+    assert b"data-index-stop" in demo
+
+
+@pytest.mark.parametrize("url", [None, "", "inverted index", "file:///some/path", "https://example.org/" + "p" * 2048])
+def test_index_lookup_rejects_invalid_addresses(url):
+    response = app.test_client().post("/index/lookup", json={"url": url})
+    assert response.status_code == 400
+    assert "valid web address" in response.get_json()["error"]
+
+
+def test_index_lookup_uses_address_search(monkeypatch):
+    connection = object()
+
+    def search_address(db, address, per_page):
+        assert db is connection
+        assert address == "example.org/page"
+        assert per_page == 10
+        return 2, [
+            {"title": "Exact", "url": "https://example.org/page", "score": 1.0},
+            {"title": "Related", "url": "https://example.org/page/related", "score": 0.0},
+        ]
+
+    monkeypatch.setattr("web.app._with_connection", lambda work: work(connection))
+    monkeypatch.setattr("ranker.search.search_address", search_address)
+    response = app.test_client().post("/index/lookup", json={"url": "https://www.Example.org/page/#details"})
+
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "address": "example.org/page",
+        "source": "web",
+        "total": 2,
+        "results": [
+            {"title": "Exact", "url": "https://example.org/page", "exact": True},
+            {"title": "Related", "url": "https://example.org/page/related", "exact": False},
+        ],
+    }
+
+
+def test_index_lookup_offline_reports_only_catalog_matches(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    client = app.test_client()
+    calendar = client.post("/index/lookup", json={"url": "https://ciu.edu.tr/en/study/academic-calendar"})
+    missing = client.post("/index/lookup", json={"url": "https://example.org/"})
+
+    assert calendar.status_code == missing.status_code == 200
+    assert calendar.get_json() == {
+        "address": "ciu.edu.tr/en/study/academic-calendar",
+        "source": "campus",
+        "total": 1,
+        "results": [{"title": "Academic Calendar", "url": "https://ciu.edu.tr/en/study/academic-calendar", "exact": True}],
+    }
+    assert missing.get_json() == {"address": "example.org", "source": "campus", "total": 0, "results": []}
 
 
 def test_search_page_loads():

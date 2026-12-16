@@ -22,9 +22,16 @@
 
   <main class="landing-main">
     <div class="landing-intro">
-      <h1>Search with <span>IRIS.</span></h1>
-      <p>Find pages from selected websites and see why each result appears where it does.</p>
-      <a class="landing-cta" href="{{ url_for('home') }}">Start searching</a>
+      <div class="landing-index">
+        <h2>Index with <span>IRIS</span></h2>
+        <p>See how IRIS connects words to the pages that contain them to find matches quickly.</p>
+        <a class="landing-cta" href="{{ url_for('how_it_works', _anchor='index') }}">Index</a>
+      </div>
+      <div class="landing-search">
+        <h1>Search with <span>IRIS</span></h1>
+        <p>Find pages from selected websites and see why each result appears where it does.</p>
+        <a class="landing-cta" href="{{ url_for('home') }}">Start searching</a>
+      </div>
     </div>
 
     <section class="landing-diagram" aria-labelledby="diagram-title">

@@ -721,3 +721,8 @@ ol.index-links li.index-empty::before { content: none; }
   .index-queue { grid-template-columns: 1fr; }
   .index-table th:nth-child(2), .index-table td:nth-child(2) { display: none; }
 }
+
+.did-you-mean { margin: 6px 0 0; color: #b4412f; font-size: 15px; }
+.did-you-mean a { color: var(--teal); text-decoration: none; }
+.did-you-mean a:hover { text-decoration: underline; }
+

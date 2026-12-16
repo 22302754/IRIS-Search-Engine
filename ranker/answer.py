@@ -106,10 +106,11 @@ def sentences_of(text):
     return found
 
 
-def _sentence_score(sentence, terms, idf, wants_definition):
+def _sentence_score(sentence, terms, idf, wants_definition, *, words=None, total_weight=None):
     """(share of the question's IDF weight in the sentence, bonus for a definition) or None if too little."""
-    words = set(preprocess(sentence))
-    total = sum(idf.get(term, 0) for term in terms) or 1.0
+    if words is None:
+        words = set(preprocess(sentence))
+    total = total_weight if total_weight is not None else (sum(idf.get(term, 0) for term in terms) or 1.0)
     share = sum(idf.get(term, 0) for term in terms if term in words) / total
     if share < MIN_SENTENCE_SHARE:
         return None
@@ -124,9 +125,14 @@ def _sentence_score(sentence, terms, idf, wants_definition):
     return share, definition
 
 
-def _similar(a, b):
-    left, right = set(preprocess(a)), set(preprocess(b))
+def _similar_terms(left, right):
+    """Whether two preprocessed sentence term sets are near duplicates."""
     return bool(left and right) and len(left & right) / len(left | right) > 0.7
+
+
+def _similar(a, b):
+    """Public/internal compatibility wrapper for sentence similarity."""
+    return _similar_terms(set(preprocess(a)), set(preprocess(b)))
 
 
 def find_pages(cursor, terms, site=None):
@@ -171,25 +177,29 @@ def answer(connection, question, site=None):
     known = [term for term in terms if term in idf]
     wants_definition = bool(_DEFINITION_QUESTION.search(question))
     candidates = []
+    total_weight = sum(idf.get(term, 0) for term in known) or 1.0
     for page_id, title, url, page_site, relevance in pages:
         found = sentences_of(texts.get(page_id, ""))
         for position, sentence in enumerate(found):
-            scored = _sentence_score(sentence, known, idf, wants_definition)
+            words = set(preprocess(sentence))
+            scored = _sentence_score(sentence, known, idf, wants_definition,
+                                     words=words, total_weight=total_weight)
             if scored is None:
                 continue
             share, definition = scored
             early = 0.05 * (1 - position / max(len(found), 1))
             ends_well = 0.03 if sentence.endswith((".", "!", "?")) else 0.0
             score = share + 0.3 * relevance + definition + early + ends_well
-            candidates.append((score, sentence, page_id, title, url, page_site))
+            candidates.append((score, sentence, page_id, title, url, page_site, words))
 
     candidates.sort(key=lambda row: (-row[0], row[2]))
-    chosen, per_page = [], Counter()
-    for score, sentence, page_id, title, url, page_site in candidates:
-        if per_page[page_id] >= MAX_PER_PAGE or any(_similar(sentence, c["text"]) for c in chosen):
+    chosen, per_page, chosen_terms = [], Counter(), []
+    for score, sentence, page_id, title, url, page_site, words in candidates:
+        if per_page[page_id] >= MAX_PER_PAGE or any(_similar_terms(words, previous) for previous in chosen_terms):
             continue
         chosen.append({"text": sentence, "title": title, "url": url, "site": page_site, "page_id": page_id,
                        "score": round(score, 4)})
+        chosen_terms.append(words)
         per_page[page_id] += 1
         if len(chosen) == MAX_SENTENCES:
             break

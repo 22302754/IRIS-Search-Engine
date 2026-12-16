@@ -15,7 +15,7 @@ import traceback
 from contextlib import closing
 from pathlib import Path
 
-PROGRESS_SECONDS = 1.5
+PROGRESS_SECONDS = 0.5          # also how quickly "Stop indexing" is noticed
 
 
 def _connect():
@@ -74,7 +74,10 @@ class JobReporter:
         if stop and not self.stopping:
             self.stopping = True
             spider.logger.info("Stop indexing was pressed: closing the crawl.")
-            self.crawler.engine.close_spider(spider, "stopped")
+            try:                         # "fast": drop the downloads in progress instead of waiting for them
+                self.crawler.engine.close_spider(spider, "stopped", mode="fast")
+            except TypeError:            # Scrapy older than 2.14 has no mode
+                self.crawler.engine.close_spider(spider, "stopped")
 
     def spider_opened(self, spider):
         from twisted.internet import task

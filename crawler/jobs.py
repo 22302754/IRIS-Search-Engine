@@ -104,14 +104,14 @@ def normalize_url(raw, allow_private=False):
     Indexing page cannot be used to reach the server's own network."""
     text = (raw or "").strip()
     if not text:
-        raise JobError("Type the address of a website, for example https://flask.palletsprojects.com")
+        raise JobError("Type the address of a website, for example https://example.com")
     if len(text) > 500:
         raise JobError("This address is too long.")
     if "://" not in text:
         text = "https://" + text
     parts = urlsplit(text)
     if parts.scheme not in ("http", "https") or not parts.hostname or "." not in parts.hostname and not allow_private:
-        raise JobError("This is not a website address. Example: https://flask.palletsprojects.com")
+        raise JobError("This is not a website address. Example: https://example.com")
     if parts.username or parts.password:
         raise JobError("Addresses with a user name or password are not allowed.")
     if parts.port and parts.port not in (80, 443) and not allow_private:

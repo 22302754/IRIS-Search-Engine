@@ -1,5 +1,5 @@
 /* IRIS Indexing page: start and stop indexing, and watch the crawl live.
-   While a job is active the page asks GET /indexing/status every 1.5 s and redraws the progress, the counts,
+   While a job is active the page asks GET /indexing/status every second and redraws the progress, the counts,
    the crawl queue and the list of indexed websites. Without JavaScript the forms still work (the page reloads). */
 (function () {
   "use strict";
@@ -109,15 +109,22 @@
     var progress = job.progress || {};
     var queue = progress.queue || {};
     var status = field("status");
-    status.textContent = (job.stop_requested && job.status === "crawling") ? "Stopping…" : (STATUS[job.status] || job.status);
-    status.setAttribute("data-status", job.status);
+    var stopped = job.stop_requested && job.active;          // pressed Stop: show it at once
+    status.textContent = stopped ? "Stopped" : (STATUS[job.status] || job.status);
+    status.setAttribute("data-status", stopped ? "stopped" : job.status);
     setText("site", job.site);
     setText("url", job.url);
     setText("time", clock(job.seconds));
     var share = job.max_pages ? Math.min(100, Math.round(job.pages_saved / job.max_pages * 100)) : 0;
     field("bar").style.width = (job.status === "done" ? 100 : share) + "%";
     var message = job.pages_saved + " of up to " + job.max_pages + " pages saved";
-    if (job.status === "indexing") { message += " · building the index…"; }
+    if (stopped) { message += " · stopped; saving the pages found so far in the index…"; }
+    else if (job.status === "indexing") { message += " · building the index…"; }
+    if (!job.active && job.pages_saved === 0 && (job.status === "done" || job.status === "stopped")) {
+      message = "No page was saved from this address. Its links may lead to another website (for example " +
+        "www.wikipedia.org links to en.wikipedia.org), or the page may be only a menu. Try a more specific " +
+        "address, such as https://en.wikipedia.org/wiki/Web_crawler";
+    }
     if ((job.status === "done" || job.status === "stopped") && progress.index) {
       message += " · index: " + progress.index.terms + " terms, " + progress.index.postings + " postings";
     }
@@ -154,7 +161,7 @@
 
   function schedule(active) {
     window.clearTimeout(timer);
-    if (active) { timer = window.setTimeout(refresh, 1500); }
+    if (active) { timer = window.setTimeout(refresh, 1000); }
   }
 
   function siteAction(site, action) {
@@ -178,6 +185,9 @@
   stopForm.addEventListener("submit", function (event) {
     event.preventDefault();
     stopForm.querySelector("button").disabled = true;
+    var status = field("status");                              // Stop means stop: show it before the answer
+    status.textContent = "Stopped";
+    status.setAttribute("data-status", "stopped");
     post("/indexing/stop").then(refresh).catch(function (error) { showError(error.message); });
   });
 

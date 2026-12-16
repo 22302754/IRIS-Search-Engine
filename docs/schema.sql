@@ -53,7 +53,8 @@ CREATE TABLE IF NOT EXISTS index_state (
     last_indexed_at TIMESTAMPTZ NOT NULL
 );
 
--- Indexing page (crawler/jobs.py): the websites given by users and the indexing jobs with their live progress
+-- Indexing page (crawler/jobs.py): the websites given by users, which browser added each one, and the indexing
+-- jobs with their live progress
 CREATE TABLE IF NOT EXISTS indexed_sites (
     site            TEXT PRIMARY KEY,
     start_url       TEXT NOT NULL,
@@ -74,8 +75,18 @@ CREATE TABLE IF NOT EXISTS crawl_jobs (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     started_at      TIMESTAMPTZ,
     finished_at     TIMESTAMPTZ,
-    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    owner           TEXT                     -- the browser that started it (NULL: the weekly re-index)
 );
+-- which browser added which website: each visitor sees and searches only the websites they indexed
+-- (a website nobody owns, e.g. pages loaded by a script, is visible to everyone)
+CREATE TABLE IF NOT EXISTS site_owners (
+    owner    TEXT NOT NULL,
+    site     TEXT NOT NULL,
+    added_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (owner, site)
+);
+CREATE INDEX IF NOT EXISTS site_owners_site_idx ON site_owners (site);
 -- at most one active job, enforced by the database itself
 CREATE UNIQUE INDEX IF NOT EXISTS crawl_jobs_one_active ON crawl_jobs ((true))
     WHERE status IN ('queued', 'crawling', 'indexing');

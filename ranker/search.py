@@ -67,6 +67,7 @@ JOIN pages AS pg ON pg.id = sc.page_id
 CROSS JOIN qn
 WHERE pn.norm > 0 AND qn.norm > 0
   AND (%(site)s::text IS NULL OR pg.site = %(site)s::text)
+  AND (%(sites)s::text[] IS NULL OR pg.site = ANY(%(sites)s::text[]))   -- the websites this visitor may see
 """
 
 _DETAILS_SQL = """
@@ -93,6 +94,7 @@ _URL_PAGES_SQL = """
 SELECT id, count(*) OVER () AS total
 FROM pages
 WHERE url ILIKE %(pattern)s AND (%(site)s::text IS NULL OR site = %(site)s::text)
+  AND (%(sites)s::text[] IS NULL OR site = ANY(%(sites)s::text[]))
 ORDER BY (rtrim(regexp_replace(lower(url), '^https?://(www\\.)?', ''), '/') = %(exact)s) DESC, length(url), id
 LIMIT %(limit)s OFFSET %(offset)s
 """
@@ -115,12 +117,12 @@ def address_of(query):
     return rest if looks_like_address else None             # "node.js" stays an ordinary query
 
 
-def search_address(connection, address, page=1, per_page=10, site=None):
+def search_address(connection, address, page=1, per_page=10, site=None, sites=None):
     """(total, [result dicts]) for a query that is a web address: the page with exactly that address first,
     then the other crawled pages whose address contains it (shortest first)."""
     pattern = "%" + address.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
     with connection.cursor() as cursor:
-        cursor.execute(_URL_PAGES_SQL, {"pattern": pattern, "exact": address, "site": site or None,
+        cursor.execute(_URL_PAGES_SQL, {"pattern": pattern, "exact": address, "site": site or None, "sites": sites,
                                         "limit": per_page, "offset": (max(page, 1) - 1) * per_page})
         rows = cursor.fetchall()
         if not rows:
@@ -142,12 +144,12 @@ def search_address(connection, address, page=1, per_page=10, site=None):
     return total, results
 
 
-def search_page(connection, query, page=1, per_page=10, site=None):
+def search_page(connection, query, page=1, per_page=10, site=None, sites=None):
     """(total, [result dicts]) for one page of results, best first. A query that is a web address finds the
     crawled pages at that address instead (search_address)."""
     address = address_of(query)
     if address:
-        found = search_address(connection, address, page, per_page, site)
+        found = search_address(connection, address, page, per_page, site, sites)
         if found[0]:
             return found                                     # no page at that address: search its words
     terms = query_terms(query)
@@ -155,7 +157,7 @@ def search_page(connection, query, page=1, per_page=10, site=None):
         return 0, []
     with connection.cursor() as cursor:
         cursor.execute(_SCORES_SQL, {"terms": list(terms), "qtfs": list(terms.values()),
-                                     "n_terms": len(terms), "site": site or None})
+                                     "n_terms": len(terms), "site": site or None, "sites": sites})
         scored = [(page_id, final_score(cosine, title_share(terms, title), emph_hits / len(terms),
                                         is_navigation_page(url, title), url_share(terms, url)), cosine)
                   for page_id, cosine, title, emph_hits, url, found, description in cursor.fetchall()

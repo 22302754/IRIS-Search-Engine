@@ -135,7 +135,7 @@ def _similar(a, b):
     return _similar_terms(set(preprocess(a)), set(preprocess(b)))
 
 
-def find_pages(cursor, terms, site=None):
+def find_pages(cursor, terms, site=None, sites=None):
     """[(page_id, title, url, site, relevance 0..1)], best first, for a question's terms (Counter)."""
     cursor.execute(_IDF_SQL, (list(terms),))
     idf = dict(cursor.fetchall())
@@ -146,7 +146,7 @@ def find_pages(cursor, terms, site=None):
     cursor.execute(_PAGES_SQL, {"terms": known, "qtfs": [terms[t] for t in known], "min_hits": min_hits})
     scored = []
     for page_id, cosine, hits, emph_hits, title, url, page_site in cursor.fetchall():
-        if site and page_site != site:
+        if (site and page_site != site) or (sites is not None and page_site not in sites):
             continue
         score = final_score(cosine, title_share(terms, title), emph_hits / len(known),
                             is_navigation_page(url, title), url_share(terms, url))
@@ -158,7 +158,7 @@ def find_pages(cursor, terms, site=None):
             for _, _, page_id, title, url, page_site, score in best], idf
 
 
-def answer(connection, question, site=None):
+def answer(connection, question, site=None, sites=None):
     """The assistant's reply to one question (see the module notes)."""
     question = (question or "").strip()[:300]
     if is_greeting(question):
@@ -168,7 +168,7 @@ def answer(connection, question, site=None):
         return {"kind": "none", "sentences": [], "pages": []}
 
     with connection.cursor() as cursor:
-        pages, idf = find_pages(cursor, terms, site)
+        pages, idf = find_pages(cursor, terms, site, sites)
         if not pages:
             return {"kind": "none", "sentences": [], "pages": []}
         cursor.execute(_TEXT_SQL, (TEXT_LIMIT, [page[0] for page in pages]))

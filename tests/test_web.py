@@ -59,7 +59,7 @@ def test_index_lookup_rejects_invalid_addresses(url):
 def test_index_lookup_uses_address_search(monkeypatch):
     connection = object()
 
-    def search_address(db, address, per_page):
+    def search_address(db, address, per_page, sites=None):
         assert db is connection
         assert address == "example.org/page"
         assert per_page == 10

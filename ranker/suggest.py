@@ -49,12 +49,13 @@ def rank_suggestions(titles, typed, limit=MAX_SUGGESTIONS):
     return sorted(found.values(), key=lambda text: _rank(text, typed))[:limit]
 
 
-def suggest(cursor, typed, limit=MAX_SUGGESTIONS):
+def suggest(cursor, typed, limit=MAX_SUGGESTIONS, sites=None):
     """Suggestions for the typed letters, read from the page titles in the database."""
     typed = (typed or "").strip()
     if len(typed) < 2:
         return []
     pattern = "%" + typed.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-    cursor.execute("SELECT title FROM pages WHERE title ILIKE %s ORDER BY length(title) LIMIT %s",
-                   (pattern, CANDIDATES))
+    cursor.execute("SELECT title FROM pages WHERE title ILIKE %s AND (%s::text[] IS NULL OR site = ANY(%s::text[])) "
+                   "ORDER BY length(title) LIMIT %s",
+                   (pattern, sites, sites, CANDIDATES))
     return rank_suggestions([row[0] for row in cursor.fetchall()], typed, limit)

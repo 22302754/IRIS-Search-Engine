@@ -163,7 +163,7 @@ def run_job(job_id):
                 progress["finish_reason"] = reason
             ended = {} if current["finished_at"] else {"finished_at": _now()}   # a stop already set the time
             update_job(cursor, job_id, status=final, progress=progress, **ended)
-            finish_site(cursor, job["site"], job["url"], job["max_pages"])
+            finish_site(cursor, job["site"], job["url"], job["max_pages"], job.get("owner"))
         print(f"Job {job_id}: {final} ({reason}); index {result.get('mode')} in {result.get('seconds')} s.")
         return 0
     except Exception as exc:

@@ -87,7 +87,12 @@ italic, underline or a sub-heading + 0.05 × query words in the page's web addre
   enters the queue, is refused as a duplicate, or is taken out to be downloaded.
 - **Stop indexing** sets a flag that the job checks every half second; the crawl closes without waiting for the
   download in progress.
-- Only one job runs at a time (the database enforces it). Addresses inside private networks and the CIU student
+- **Each computer has its own websites**, like its search history: a browser gets an anonymous random id (cookie
+  `iris_owner`, no personal data), sees only its own indexing jobs and websites, and searches, gets suggestions
+  and assistant answers only from the websites it indexed (`site_owners`). Deleting removes a website from this
+  browser; its pages are deleted when no other browser has it.
+- Only one job runs at a time on the server (the database enforces it); another visitor is told to try again in a
+  minute. Addresses inside private networks and the CIU student
   systems (SIS, Moodle: behind a login, personal data) are refused; they may be linked, never crawled.
 - A start page that is only a menu (for example Wikipedia's Main Page) is not saved, but its links are followed; a
   start address that redirects (example.com → www.example.com) is crawled where it moved.
@@ -129,7 +134,7 @@ change on the judged results.
 | `GET /search` JSON API, *Look up a page in the index* | Hani | ✅ |
 | Search and results pages, history, suggestions, *How was this ranked?*, explanation pages | Elpi, Team | ✅ |
 | Ask IRIS assistant, Did you mean, exact-phrase search | Team | ✅ |
-| Tests on every pull request (GitHub Actions) | Elpi | ✅ 393 tests ([testing](docs/report/testing-section.md)) |
+| Tests on every pull request (GitHub Actions) | Elpi | ✅ 394 tests ([testing](docs/report/testing-section.md)) |
 
 ## Roadmap
 
@@ -156,7 +161,7 @@ IRIS-Search-Engine/
 ├── ranker/             ranking, search, ranking details, assistant (answer.py), spelling, evaluation tools
 ├── web/                Flask app: welcome, indexing, search, results, history, explanation pages, assistant, APIs
 ├── infra/              backup, restore, data-quality check, smoke test
-├── tests/              393 pytest tests
+├── tests/              394 pytest tests
 ├── docs/               requirements, contracts, schema, test queries, meeting notes, report sections
 ├── .github/workflows/  tests on every pull request · twice-weekly re-index
 ├── render.yaml         hosting settings for Render
@@ -203,7 +208,7 @@ DATABASE_URL=postgresql://...
 | | [contracts.md](docs/contracts.md) | How the modules connect: tables, functions, JSON |
 | | [supervisor-changes.md](docs/supervisor-changes.md) | The supervisor's requests of week 6 and how we built them |
 | | [meeting-notes.md](docs/meeting-notes.md) | Decisions log and meeting notes |
-| Data | [schema.sql](docs/schema.sql) | All tables: pages, terms, postings, page_norms, index_state, crawl_jobs, indexed_sites |
+| Data | [schema.sql](docs/schema.sql) | All tables: pages, terms, postings, page_norms, index_state, crawl_jobs, indexed_sites, site_owners |
 | | [cloud-database.md](docs/cloud-database.md) | The shared Supabase database |
 | | [search-index.md](docs/search-index.md) | Building and updating the search index |
 | | [crawler/README.md](crawler/README.md) | The crawler and its rules |

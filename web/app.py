@@ -114,6 +114,52 @@ def _connection_pool(database_url):
     return _POOL
 
 
+# --------------------------------------------------------------------------- one browser, its own websites
+OWNER_COOKIE = "iris_owner"
+_OWNER_PATTERN = re.compile(r"^[0-9a-f]{32}$")
+
+
+def _owner():
+    """This browser's anonymous id (a random cookie, no personal data). Each browser sees and searches only the
+    websites it indexed, like its search history."""
+    from flask import g
+
+    if "iris_owner" not in g:
+        value = request.cookies.get(OWNER_COOKIE, "")
+        g.iris_owner_new = not _OWNER_PATTERN.match(value)
+        g.iris_owner = os.urandom(16).hex() if g.iris_owner_new else value
+    return g.iris_owner
+
+
+@app.after_request
+def _keep_owner_cookie(response):
+    from flask import g
+
+    if g.get("iris_owner_new"):
+        response.set_cookie(OWNER_COOKIE, g.iris_owner, max_age=365 * 24 * 3600, httponly=True, samesite="Lax",
+                            secure=request.is_secure)
+    return response
+
+
+def visible_sites():
+    """The websites this browser may search (None when there is no database: tests with a fake search)."""
+    from flask import g
+
+    if app.config.get("SEARCH_PROVIDER") is not None or not os.environ.get("DATABASE_URL"):
+        return None
+    if "iris_sites" not in g:
+        from crawler.jobs import visible_sites as read_sites
+
+        def work(connection):
+            with connection.cursor() as cursor:
+                return read_sites(cursor, _owner())
+        try:
+            g.iris_sites = _with_connection(work)
+        except Exception:
+            g.iris_sites = None
+    return g.iris_sites
+
+
 class SiteLabels(dict):
     """Display names of websites. Websites added on the Indexing page are shown by their name (the host)."""
 
@@ -141,11 +187,12 @@ def _run_search(connection, query, page, site=""):
     from ranker.search import search_page
 
     page = max(page, 1)
-    total, found = search_page(connection, query, page, PER_PAGE, site or None)
+    sites = visible_sites()
+    total, found = search_page(connection, query, page, PER_PAGE, site or None, sites)
     total_pages = max(1, math.ceil(total / PER_PAGE))
     if page > total_pages:                        # asked for a page past the end: show the last one
         page = total_pages
-        total, found = search_page(connection, query, page, PER_PAGE, site or None)
+        total, found = search_page(connection, query, page, PER_PAGE, site or None, sites)
 
     page_results, pages = [], {}
     for r in found:
@@ -281,27 +328,10 @@ def collection_numbers():
     return value
 
 
-_SITE_COUNT = {"at": None, "value": 0}
-SITE_COUNT_SECONDS = 10
-
-
 def indexed_site_count():
-    """How many websites have pages. "Search all indexed websites" only makes sense with two or more."""
-    if app.config.get("SEARCH_PROVIDER") is not None or not os.environ.get("DATABASE_URL"):
-        return 0
-    if _SITE_COUNT["at"] is not None and perf_counter() - _SITE_COUNT["at"] < SITE_COUNT_SECONDS:
-        return _SITE_COUNT["value"]
-
-    def work(connection):
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT count(DISTINCT site) FROM pages")
-            return cursor.fetchone()[0]
-    try:
-        value = int(_with_connection(work))
-    except Exception:
-        value = 0
-    _SITE_COUNT.update(at=perf_counter(), value=value)
-    return value
+    """How many websites this browser can search. "Search all indexed websites" only makes sense with two or more."""
+    sites = visible_sites()
+    return len(sites) if sites is not None else 0
 
 
 @app.context_processor
@@ -382,14 +412,15 @@ def _web_suggestions(typed):
         titles = [r.get("title", "") for r in provider(typed)]
         return rank_suggestions(titles, typed)
 
-    key = typed.lower()
+    sites = visible_sites()
+    key = (typed.lower(), tuple(sites) if sites is not None else None)
     cached = _SUGGEST_CACHE.get(key)
     if cached is not None:
         return cached
 
     def work(connection):
         with connection.cursor() as cursor:
-            return suggest(cursor, typed)
+            return suggest(cursor, typed, sites=sites)
 
     found = _with_connection(work)
     if len(_SUGGEST_CACHE) > 2000:
@@ -465,7 +496,9 @@ def index_lookup():
         return jsonify(error="Enter a valid web address, such as https://ciu.edu.tr."), 400
 
     try:
-        total, pages = _with_connection(lambda connection: search_address(connection, address, per_page=PER_PAGE))
+        sites = visible_sites()
+        total, pages = _with_connection(lambda connection: search_address(connection, address, per_page=PER_PAGE,
+                                                                          sites=sites))
     except SearchBackendUnavailable:
         total, results = _catalog_address_matches(address)
         return jsonify(address=address, source="campus", total=total, results=results)
@@ -629,7 +662,8 @@ def chat_reply(question):
         else:
             from ranker.answer import answer
 
-            found = _with_connection(lambda connection: answer(connection, question))
+            sites = visible_sites()
+            found = _with_connection(lambda connection: answer(connection, question, sites=sites))
     except SearchBackendUnavailable:
         found = {"kind": "offline", "sentences": [], "pages": []}
 
@@ -713,7 +747,7 @@ def _start_job(url, max_pages):
 
     allow_private = bool(app.config.get("INDEXING_ALLOW_PRIVATE"))
     url = jobs.normalize_url(url, allow_private=allow_private)
-    job_id = _jobs_call(lambda module, cursor: module.create_job(cursor, url, module.page_limit(max_pages)))
+    job_id = _jobs_call(lambda module, cursor: module.create_job(cursor, url, module.page_limit(max_pages), _owner()))
     _launch_job([str(job_id)])
     _NUMBERS_CACHE.update(at=None)
     return job_id
@@ -725,7 +759,7 @@ def indexing_page():
     from crawler.jobs import DEFAULT_PAGE_LIMIT, PAGE_LIMITS
 
     try:
-        state = _jobs_call(lambda module, cursor: module.status(cursor))
+        state = _jobs_call(lambda module, cursor: module.status(cursor, _owner()))
         offline = False
     except SearchBackendUnavailable:
         state, offline = {"job": None, "sites": []}, True
@@ -737,7 +771,7 @@ def indexing_page():
 @app.get("/indexing/status")
 def indexing_status():
     try:
-        return jsonify(_jobs_call(lambda module, cursor: module.status(cursor)))
+        return jsonify(_jobs_call(lambda module, cursor: module.status(cursor, _owner())))
     except SearchBackendUnavailable:
         return jsonify({"error": "The database is not available right now."}), 503
 
@@ -752,7 +786,9 @@ def indexing_start():
     try:
         job_id = _start_job(data.get("url", ""), data.get("max_pages"))
     except JobError as exc:
-        return _indexing_answer({"error": str(exc)}, 409 if "already" in str(exc) else 400)
+        from crawler.jobs import JobConflict
+
+        return _indexing_answer({"error": str(exc)}, 409 if isinstance(exc, JobConflict) else 400)
     except SearchBackendUnavailable:
         return _indexing_answer({"error": "The database is not available right now."}, 503)
     return _indexing_answer({"job_id": job_id}, 202)
@@ -763,7 +799,7 @@ def indexing_stop():
     if not _same_origin():
         return jsonify({"error": "Not allowed."}), 403
     try:
-        stopping = _jobs_call(lambda module, cursor: module.request_stop(cursor))
+        stopping = _jobs_call(lambda module, cursor: module.request_stop(cursor, _owner()))
     except SearchBackendUnavailable:
         return _indexing_answer({"error": "The database is not available right now."}, 503)
     return _indexing_answer({"stopping": stopping})
@@ -778,10 +814,10 @@ def indexing_site(site, action):
         return jsonify({"error": "Not allowed."}), 403
     try:
         if action == "reindex":
-            url, max_pages = _jobs_call(lambda module, cursor: module.site_settings(cursor, site))
+            url, max_pages = _jobs_call(lambda module, cursor: module.site_settings(cursor, site, _owner()))
             return _indexing_answer({"job_id": _start_job(url, max_pages)}, 202)
         if action == "delete":
-            removed = _jobs_call(lambda module, cursor: module.delete_site(cursor, site))
+            removed = _jobs_call(lambda module, cursor: module.delete_site(cursor, site, _owner()))
             _launch_job(["--build"])                  # remove the deleted pages' words from the index
             _NUMBERS_CACHE.update(at=None)
             return _indexing_answer({"deleted_pages": removed})

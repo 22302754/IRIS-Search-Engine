@@ -264,7 +264,6 @@ def test_search_all_websites_appears_only_with_two_or_more_websites(database, mo
     def add(site):
         cursor.execute("INSERT INTO pages (url, site, title, text, word_count) VALUES (%s, %s, 'A', 'alpha text', 2)",
                        (f"https://{site}/1", site))
-        monkeypatch.setitem(web_app._SITE_COUNT, "at", None)
 
     add("a.example")                                   # one website: searching it is searching everything
     html = client.get("/search-engine?site=a.example").get_data(as_text=True)
@@ -365,3 +364,38 @@ def test_the_clock_stops_when_stop_is_pressed(database):
     assert first["finished_at"] is not None and first["active"]       # still saving its pages, but the clock stopped
     time.sleep(1.2)
     assert jobs.get_job(cursor, job_id)["seconds"] == first["seconds"]
+
+
+def test_each_browser_sees_and_searches_only_its_own_websites(database):
+    """Like the search history: what one computer indexes does not appear on another computer."""
+    from indexer.build import build_index
+
+    cursor = database["cursor"]
+    me, friend = app.test_client(), app.test_client()
+    me.get("/indexing")
+    friend.get("/indexing")
+    mine, theirs = me.get_cookie("iris_owner").value, friend.get_cookie("iris_owner").value
+    assert mine != theirs and len(mine) == 32
+
+    for owner, site, text in ((mine, "mine.example", "crawler frontier queue"),
+                              (theirs, "theirs.example", "crawler robots politeness")):
+        cursor.execute("INSERT INTO pages (url, site, title, text, word_count) VALUES (%s, %s, %s, %s, 3)",
+                       (f"https://{site}/1", site, site, text))
+        jobs.finish_site(cursor, site, f"https://{site}/", 20, owner)
+    jobs.create_job(cursor, "https://theirs.example/", 20, owner=theirs)        # the friend's crawl is running
+    build_index(database["url"], force_full=True)
+
+    state = me.get("/indexing/status").get_json()
+    assert [s["site"] for s in state["sites"]] == ["mine.example"] and state["job"] is None
+    assert [s["site"] for s in friend.get("/indexing/status").get_json()["sites"]] == ["theirs.example"]
+
+    assert [r["url"] for r in me.get("/search?q=frontier").get_json()["results"]] == ["https://mine.example/1"]
+    assert [r["url"] for r in friend.get("/search?q=robots").get_json()["results"]] == ["https://theirs.example/1"]
+    assert me.get("/search?q=robots").get_json()["total"] == 0                 # the friend's page stays hidden
+    assert friend.get("/search?q=frontier").get_json()["total"] == 0
+
+    # I cannot stop or delete the friend's work, and I am told someone else is indexing
+    assert me.post("/indexing/stop", json={}).get_json() == {"stopping": False}
+    assert me.post("/indexing/sites/theirs.example/delete", json={}).status_code == 409
+    answer = me.post("/indexing/start", json={"url": "127.0.0.1:9/"})
+    assert answer.status_code == 409 and "Someone else is indexing" in answer.get_json()["error"]

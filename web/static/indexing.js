@@ -1,0 +1,195 @@
+/* IRIS Indexing page: start and stop indexing, and watch the crawl live.
+   While a job is active the page asks GET /indexing/status every 1.5 s and redraws the progress, the counts,
+   the crawl queue and the list of indexed websites. Without JavaScript the forms still work (the page reloads). */
+(function () {
+  "use strict";
+
+  var root = document.querySelector("[data-indexing]");
+  if (!root || !window.fetch) { return; }
+  var form = root.querySelector("[data-index-form]");
+  var stopForm = root.querySelector("[data-stop-form]");
+  var errorBox = root.querySelector("[data-index-error]");
+  var panel = root.querySelector("[data-job]");
+  var STATUS = { queued: "Starting", crawling: "Crawling", indexing: "Building the index", done: "Done",
+                 stopped: "Stopped", failed: "Failed", interrupted: "Interrupted" };
+  var timer = null;
+  var lastActive = false;
+
+  function field(name) { return root.querySelector('[data-field="' + name + '"]'); }
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) { node.className = className; }
+    if (text !== undefined && text !== null) { node.textContent = String(text); }
+    return node;
+  }
+  function setText(name, value) { var node = field(name); if (node) { node.textContent = value; } }
+  function clock(seconds) {
+    seconds = Math.max(0, seconds || 0);
+    var s = seconds % 60;
+    return Math.floor(seconds / 60) + ":" + (s < 10 ? "0" : "") + s;
+  }
+  function showError(message) {
+    errorBox.textContent = message || "";
+    errorBox.hidden = !message;
+  }
+
+  function links(list, items, emptyText) {
+    list.textContent = "";
+    if (!items || !items.length) { list.appendChild(el("li", "index-empty", emptyText)); return; }
+    items.forEach(function (item) {
+      var li = el("li");
+      var depth = el("span", "index-depth", "depth " + item.depth);
+      depth.title = "Link steps from the start address";
+      li.appendChild(depth);
+      li.appendChild(el("span", "index-link", item.url));
+      list.appendChild(li);
+    });
+  }
+
+  function post(url, body) {
+    return fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(body || {})
+    }).then(function (response) {
+      return response.json().then(function (data) {
+        if (!response.ok) { throw new Error(data.error || "Something went wrong."); }
+        return data;
+      });
+    });
+  }
+
+  function drawSites(sites) {
+    var tbody = field("sites").querySelector("tbody");
+    tbody.textContent = "";
+    if (!sites.length) {
+      var row = el("tr", "index-empty-row");
+      var cell = el("td", null, "No website is indexed yet. Type an address above and press Start indexing.");
+      cell.colSpan = 5;
+      row.appendChild(cell);
+      tbody.appendChild(row);
+      return;
+    }
+    sites.forEach(function (site) {
+      var tr = el("tr");
+      var name = el("td"); name.appendChild(el("b", null, site.site)); tr.appendChild(name);
+      tr.appendChild(el("td", "index-link", site.start_url || ""));
+      tr.appendChild(el("td", null, site.pages));
+      tr.appendChild(el("td", null, site.last_indexed_at ? new Date(site.last_indexed_at).toLocaleString() : ""));
+      var actions = el("td", "index-actions");
+      var search = el("a", null, "Search");
+      search.href = "/results?site=" + encodeURIComponent(site.site);
+      actions.appendChild(search);
+      if (site.start_url) {
+        var again = el("button", null, "Re-index");
+        again.type = "button";
+        again.addEventListener("click", function () { siteAction(site.site, "reindex"); });
+        actions.appendChild(again);
+      }
+      var remove = el("button", "danger", "Delete");
+      remove.type = "button";
+      remove.addEventListener("click", function () {
+        if (window.confirm("Delete " + site.site + " and its " + site.pages + " pages?")) { siteAction(site.site, "delete"); }
+      });
+      actions.appendChild(remove);
+      tr.appendChild(actions);
+      tbody.appendChild(tr);
+    });
+  }
+
+  function draw(state) {
+    var job = state.job;
+    var active = !!(job && job.active);
+    form.querySelectorAll("input, select, button").forEach(function (node) { node.disabled = active; });
+    stopForm.querySelector("button").disabled = !active || (job && job.stop_requested);
+    drawSites(state.sites || []);
+    if (!job) { panel.hidden = true; return active; }
+
+    panel.hidden = false;
+    var progress = job.progress || {};
+    var queue = progress.queue || {};
+    var status = field("status");
+    status.textContent = (job.stop_requested && job.status === "crawling") ? "Stopping…" : (STATUS[job.status] || job.status);
+    status.setAttribute("data-status", job.status);
+    setText("site", job.site);
+    setText("url", job.url);
+    setText("time", clock(job.seconds));
+    var share = job.max_pages ? Math.min(100, Math.round(job.pages_saved / job.max_pages * 100)) : 0;
+    field("bar").style.width = (job.status === "done" ? 100 : share) + "%";
+    var message = job.pages_saved + " of up to " + job.max_pages + " pages saved";
+    if (job.status === "indexing") { message += " · building the index…"; }
+    if ((job.status === "done" || job.status === "stopped") && progress.index) {
+      message += " · index: " + progress.index.terms + " terms, " + progress.index.postings + " postings";
+    }
+    if (job.error) { message += " · " + job.error; }
+    setText("message", message);
+    setText("queue_size", queue.size || 0);
+    setText("queue_count", (queue.size || 0) + " waiting");
+    setText("downloaded", progress.downloaded || 0);
+    setText("saved", progress.saved || 0);
+    setText("duplicates", queue.duplicates || 0);
+    setText("robots", progress.robots_forbidden || 0);
+    setText("errors", progress.errors || 0);
+    links(field("queue"), queue.next, "The queue is empty.");
+    links(field("recent"), queue.recent, "Nothing yet.");
+    var more = (queue.size || 0) - ((queue.next || []).length);
+    field("queue_more").hidden = more <= 0;
+    setText("queue_more", "+ " + more + " more");
+    field("done").hidden = !(job.status === "done" || job.status === "stopped");
+    return active;
+  }
+
+  function refresh() {
+    return fetch("/indexing/status", { headers: { Accept: "application/json" } })
+      .then(function (response) { return response.json(); })
+      .then(function (state) {
+        if (state.error) { showError(state.error); return; }
+        var active = draw(state);
+        if (lastActive && !active) { showError(""); }
+        lastActive = active;
+        schedule(active);
+      })
+      .catch(function () { schedule(lastActive); });
+  }
+
+  function schedule(active) {
+    window.clearTimeout(timer);
+    if (active) { timer = window.setTimeout(refresh, 1500); }
+  }
+
+  function siteAction(site, action) {
+    showError("");
+    post("/indexing/sites/" + encodeURIComponent(site) + "/" + action)
+      .then(refresh)
+      .catch(function (error) { showError(error.message); });
+  }
+
+  form.addEventListener("submit", function (event) {
+    event.preventDefault();
+    showError("");
+    var url = form.querySelector("[name=url]").value.trim();
+    var pages = form.querySelector("[name=max_pages]").value;
+    form.querySelector("button").disabled = true;
+    post("/indexing/start", { url: url, max_pages: pages })
+      .then(function () { form.reset(); return refresh(); })
+      .catch(function (error) { showError(error.message); form.querySelector("button").disabled = false; });
+  });
+
+  stopForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    stopForm.querySelector("button").disabled = true;
+    post("/indexing/stop").then(refresh).catch(function (error) { showError(error.message); });
+  });
+
+  root.querySelectorAll("form[data-confirm]").forEach(function (node) {
+    node.addEventListener("submit", function (event) {
+      if (!window.confirm(node.getAttribute("data-confirm"))) { event.preventDefault(); }
+    });
+  });
+
+  try {
+    var initial = JSON.parse(document.getElementById("indexing-state").textContent);
+    lastActive = draw(initial);
+    schedule(lastActive);
+  } catch (error) { refresh(); }
+}());

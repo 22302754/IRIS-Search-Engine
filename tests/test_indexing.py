@@ -1,0 +1,252 @@
+"""The Indexing page: give a web address, IRIS crawls and indexes it, the crawl queue is shown live, Stop works.
+
+The database tests run in a separate schema `iris_indexing`, dropped afterwards (IRIS_TEST_DATABASE_URL).
+The full-run tests crawl a small website served on 127.0.0.1 by this test.
+"""
+import functools
+import http.server
+import os
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+
+from crawler import jobs
+from crawler.iris_spider import rules_for_url
+from crawler.queue_view import QueueTracker
+from web import app as web_app
+
+ROOT = Path(__file__).resolve().parent.parent
+app = web_app.app
+
+
+# ------------------------------------------------------------------ addresses, limits, queue (no database)
+def test_site_names():
+    assert jobs.site_name("https://www.Flask.palletsprojects.com/en/") == "flask.palletsprojects.com"
+    assert jobs.site_name("https://ciu.edu.tr/") == "ciu.edu.tr"
+    assert jobs.site_name("http://127.0.0.1:8123/") == "127.0.0.1:8123"
+
+
+@pytest.mark.parametrize("address", ["http://localhost/", "http://127.0.0.1/", "http://10.0.0.5/",
+                                     "http://192.168.1.1/admin", "http://[::1]/"])
+def test_private_addresses_are_refused(address):
+    with pytest.raises(jobs.JobError, match="private network|not a website"):
+        jobs.normalize_url(address)
+
+
+@pytest.mark.parametrize("address, message", [
+    ("", "Type the address"), ("ftp://files.example.com/", "not a website"), ("just words", "not a website"),
+    ("https://user:secret@example.com/", "user name"), ("https://example.com:8080/", "port 80 or 443"),
+    ("https://" + "a" * 600 + ".com", "too long"),
+])
+def test_bad_addresses_are_refused(address, message):
+    with pytest.raises(jobs.JobError, match=message):
+        jobs.normalize_url(address)
+
+
+def test_an_address_without_https_gets_it_and_loses_its_fragment():
+    assert jobs.normalize_url("127.0.0.1:8000/docs#top", allow_private=True) == "https://127.0.0.1:8000/docs"
+
+
+def test_page_limits():
+    assert jobs.page_limit("100") == 100
+    assert jobs.page_limit("99999") == jobs.DEFAULT_PAGE_LIMIT
+    assert jobs.page_limit(None) == jobs.DEFAULT_PAGE_LIMIT
+
+
+def test_the_crawl_stays_under_the_folder_of_the_start_address():
+    rules = rules_for_url("https://www.example.com/docs/intro.html", 50)
+    assert rules.name == "example.com" and rules.max_pages == 50
+    assert rules.accepts("https://www.example.com/docs/api/x.html")
+    assert not rules.accepts("https://www.example.com/blog/")
+    assert not rules.accepts("https://other.example.com/docs/")
+    assert not rules.accepts("https://www.example.com/docs/file.pdf")
+
+
+def test_the_queue_copy_is_in_breadth_first_then_arrival_order():
+    queue = QueueTracker()
+    queue.added(1, "https://s/a", 1)
+    queue.added(2, "https://s/b", 2)
+    queue.added(3, "https://s/c", 1)
+    queue.refused()
+    shown = queue.snapshot()
+    assert [item["url"] for item in shown["next"]] == ["https://s/a", "https://s/c", "https://s/b"]
+    assert shown["next"][0]["position"] == 1
+    queue.taken(1, "https://s/a", 1)
+    shown = queue.snapshot()
+    assert shown["size"] == 2 and shown["enqueued"] == 3 and shown["dequeued"] == 1 and shown["duplicates"] == 1
+    assert shown["recent"][0]["url"] == "https://s/a"
+
+
+# ------------------------------------------------------------------ pages (no database)
+def test_the_welcome_page_has_index_with_iris_above_search_with_iris():
+    html = app.test_client().get("/").get_data(as_text=True)
+    assert html.index("Index with <span>IRIS.</span>") < html.index("Search with <span>IRIS.</span>")
+    assert 'href="/indexing">Start indexing</a>' in html
+
+
+def test_the_indexing_page_without_a_database(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    html = app.test_client().get("/indexing").get_data(as_text=True)
+    assert "The database is not available right now" in html
+    assert "Start indexing" in html and "Stop indexing" in html and "Crawl queue" in html
+
+
+def test_every_page_links_to_indexing(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    for url in ("/search-engine", "/history", "/database"):
+        assert 'href="/indexing"' in app.test_client().get(url).get_data(as_text=True), url
+
+
+def test_a_button_pressed_on_another_website_is_refused():
+    response = app.test_client().post("/indexing/start", json={"url": "https://x.org"},
+                                      headers={"Origin": "https://evil.example"})
+    assert response.status_code == 403
+
+
+# ------------------------------------------------------------------ with PostgreSQL
+@pytest.fixture
+def database(monkeypatch):
+    base = os.environ.get("IRIS_TEST_DATABASE_URL")
+    if not base:
+        pytest.skip("set IRIS_TEST_DATABASE_URL to run the indexing tests on PostgreSQL")
+    import psycopg2
+
+    from tests.test_end_to_end import with_schema
+
+    admin = psycopg2.connect(base)
+    admin.autocommit = True
+    with admin.cursor() as cur:
+        cur.execute("DROP SCHEMA IF EXISTS iris_indexing CASCADE")
+        cur.execute("CREATE SCHEMA iris_indexing")
+    url = with_schema(base, "iris_indexing")
+    with psycopg2.connect(url) as conn, conn.cursor() as cur:
+        cur.execute((ROOT / "docs" / "schema.sql").read_text(encoding="utf-8"))
+    monkeypatch.setenv("DATABASE_URL", url)
+    monkeypatch.setattr(web_app, "_POOL", None)
+    monkeypatch.setitem(app.config, "SEARCH_PROVIDER", None)
+    monkeypatch.setitem(app.config, "INDEXING_ALLOW_PRIVATE", True)
+    launched = []
+    monkeypatch.setitem(app.config, "INDEXING_LAUNCHER", launched.append)
+    connection = psycopg2.connect(url)
+    connection.autocommit = True
+    yield {"url": url, "cursor": connection.cursor(), "launched": launched}
+    connection.close()
+    if web_app._POOL is not None:
+        web_app._POOL.closeall()
+    with admin.cursor() as cur:
+        cur.execute("DROP SCHEMA IF EXISTS iris_indexing CASCADE")
+    admin.close()
+
+
+def test_only_one_job_at_a_time_and_stop(database):
+    cursor = database["cursor"]
+    first = jobs.create_job(cursor, "https://a.example/", 20)
+    with pytest.raises(jobs.JobError, match="already indexing"):
+        jobs.create_job(cursor, "https://b.example/", 20)
+    assert jobs.request_stop(cursor) is True
+    assert jobs.get_job(cursor, first)["stop_requested"] is True
+    cursor.execute("UPDATE crawl_jobs SET updated_at = now() - interval '10 minutes'")
+    second = jobs.create_job(cursor, "https://b.example/", 20)      # the silent first job was 'interrupted'
+    assert jobs.get_job(cursor, first)["status"] == "interrupted" and second > first
+
+
+def test_start_status_stop_routes(database):
+    client = app.test_client()
+    answer = client.post("/indexing/start", json={"url": "127.0.0.1:9/docs/", "max_pages": "20"})
+    assert answer.status_code == 202
+    job_id = answer.get_json()["job_id"]
+    assert database["launched"] == [[str(job_id)]]
+    assert client.post("/indexing/start", json={"url": "127.0.0.1:9/"}).status_code == 409
+    state = client.get("/indexing/status").get_json()
+    assert state["job"]["id"] == job_id and state["job"]["status"] == "queued" and state["job"]["active"]
+    assert state["job"]["url"] == "https://127.0.0.1:9/docs/" and state["job"]["max_pages"] == 20
+    assert client.post("/indexing/stop", json={}).get_json() == {"stopping": True}
+    html = client.get("/indexing").get_data(as_text=True)
+    assert "127.0.0.1:9" in html and "Starting" in html
+
+
+def test_a_plain_form_without_javascript_goes_back_to_the_page(database):
+    answer = app.test_client().post("/indexing/start", data={"url": "", "max_pages": "20"})
+    assert answer.status_code == 303 and "/indexing?error=" in answer.headers["Location"]
+
+
+def test_delete_a_website(database):
+    cursor = database["cursor"]
+    cursor.execute("INSERT INTO pages (url, site, title, text, word_count) VALUES "
+                   "('https://a.example/1', 'a.example', 'A', 'alpha text', 2)")
+    jobs.finish_site(cursor, "a.example", "https://a.example/", 20)
+    assert [s["pages"] for s in jobs.status(cursor)["sites"]] == [1]
+    answer = app.test_client().post("/indexing/sites/a.example/delete", json={})
+    assert answer.get_json() == {"deleted_pages": 1}
+    assert database["launched"] == [["--build"]]                         # the index is updated afterwards
+    assert jobs.status(cursor)["sites"] == []
+
+
+# ------------------------------------------------------------------ a real crawl of a small local website
+SITE = {
+    "index.html": ("IRIS test library", ["guide.html", "queue.html", "robots-free.html"]),
+    "guide.html": ("Guide to inverted indexes", ["index.html", "queue.html", "deep/one.html"]),
+    "queue.html": ("The crawl frontier", ["index.html", "deep/one.html"]),
+    "robots-free.html": ("Polite crawling", ["guide.html"]),
+    "deep/one.html": ("A deeper page about postings", ["../index.html"]),
+}
+
+
+def _page(title, links):
+    body = " ".join(f"{title.lower()} explains how a search engine keeps an inverted index of every term "
+                    f"and its postings, why the crawler obeys robots.txt and waits between requests, "
+                    f"and how a frontier queue of links is visited breadth first. Paragraph {n}."
+                    for n in range(4))
+    anchors = "".join(f'<li><a href="{link}">{link}</a></li>' for link in links)
+    return (f"<!doctype html><html lang='en'><head><title>{title}</title></head><body><main><h1>{title}</h1>"
+            f"<p>{body}</p><ul>{anchors}</ul></main></body></html>")
+
+
+@pytest.fixture
+def local_site(tmp_path):
+    for name, (title, links) in SITE.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_page(title, links), encoding="utf-8")
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(tmp_path))
+    handler.log_message = lambda *args: None
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}/index.html"
+    server.shutdown()
+
+
+def _run_job(database, job_id):
+    env = dict(os.environ, DATABASE_URL=database["url"], IRIS_JOB_DELAY="0", IRIS_JOB_LOG_LEVEL="WARNING")
+    done = subprocess.run([sys.executable, "-m", "crawler.index_job", str(job_id)], cwd=ROOT, env=env,
+                          capture_output=True, text=True, timeout=180)
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-4000:]
+    return jobs.get_job(database["cursor"], job_id)
+
+
+def test_a_full_indexing_job_crawls_indexes_and_can_be_searched(database, local_site):
+    cursor = database["cursor"]
+    job_id = jobs.create_job(cursor, local_site, 20)
+    job = _run_job(database, job_id)
+    assert job["status"] == "done" and job["pages_saved"] == len(SITE)
+    queue = job["progress"]["queue"]
+    assert queue["size"] == 0 and queue["dequeued"] >= len(SITE) and queue["duplicates"] > 0
+    assert job["progress"]["index"]["documents"] == len(SITE) or job["progress"]["index"]["changed_pages"] == len(SITE)
+    site = jobs.site_name(local_site)
+    assert jobs.status(cursor)["sites"] == [dict(jobs.status(cursor)["sites"][0], site=site, pages=len(SITE),
+                                                 start_url=local_site, max_pages=20)]
+    found = app.test_client().get("/search?q=crawl+frontier").get_json()     # "crawl" is on 2 of the 5 pages
+    assert found["total"] == 2 and found["results"][0]["title"] == "The crawl frontier"
+
+
+def test_stop_indexing_ends_the_crawl_and_keeps_what_was_saved(database, local_site):
+    cursor = database["cursor"]
+    job_id = jobs.create_job(cursor, local_site, 20)
+    jobs.request_stop(cursor)                     # pressed before the first page: the crawl closes at once
+    job = _run_job(database, job_id)
+    assert job["status"] == "stopped"
+    assert job["pages_saved"] < len(SITE)
+    assert jobs.status(cursor)["sites"][0]["site"] == jobs.site_name(local_site)

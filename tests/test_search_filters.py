@@ -153,7 +153,9 @@ def test_api_site_filter(monkeypatch):
     monkeypatch.setitem(app.config, "SEARCH_PROVIDER", lambda query: RECORDS)
     client = app.test_client()
     assert client.get("/search?q=x&site=ir-book").get_json()["total"] == 1
-    assert client.get("/search?q=x&site=not-a-site").get_json()["total"] == 2      # unknown site is ignored
+    # websites come from the Indexing page, so any website name filters (one that is not indexed finds nothing) ...
+    assert client.get("/search?q=x&site=not-a-site.com").get_json()["total"] == 0
+    assert client.get("/search?q=x&site=<b>bad</b>").get_json()["total"] == 2     # ... but a malformed one is ignored
 
 
 def test_results_page_shows_site_filter_from_the_address_and_details(monkeypatch):

@@ -235,7 +235,8 @@ def site_settings(cursor, site):
 
 
 def delete_site(cursor, site):
-    """Remove a website's pages (their index rows follow in the next index build) and its settings."""
+    """Remove a website's pages (their index rows follow in the next index build), its settings and its jobs,
+    so the Indexing page no longer shows its crawl and queue."""
     ensure_tables(cursor)
     cursor.execute("SELECT 1 FROM crawl_jobs WHERE site = %s AND status IN ('queued', 'crawling', 'indexing')",
                    (site,))
@@ -244,4 +245,5 @@ def delete_site(cursor, site):
     cursor.execute("DELETE FROM pages WHERE site = %s", (site,))
     removed = cursor.rowcount
     cursor.execute("DELETE FROM indexed_sites WHERE site = %s", (site,))
+    cursor.execute("DELETE FROM crawl_jobs WHERE site = %s", (site,))     # its crawl and queue go too
     return removed

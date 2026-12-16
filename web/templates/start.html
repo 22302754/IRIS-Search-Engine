@@ -10,7 +10,7 @@
 <body class="home-view">
   <header class="home-top">
     <nav class="site-links" aria-label="IRIS navigation">
-          <a href="{{ url_for('indexing_page') }}">Indexing</a>
+          <a class="history-link" href="{{ url_for('indexing_page') }}">{% include "_icon_indexing.html" %}Indexing</a>
           <a class="history-link" href="{{ url_for('history_page') }}">{% include "_icon_history.html" %}Search history</a>
     </nav>
   </header>
@@ -42,6 +42,7 @@
 
   <footer class="home-footer">
     <nav class="site-links" aria-label="IRIS pages">
+      <a class="home-back" href="{{ url_for('landing') }}">&larr; Welcome page</a>
       <a href="{{ url_for('how_it_works') }}">How results are sorted</a>
       <a href="{{ url_for('database_page') }}">How we store information</a>
     </nav>

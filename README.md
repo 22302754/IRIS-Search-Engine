@@ -124,7 +124,7 @@ ranked by TF-IDF and cosine similarity.
 | Ask IRIS – floating chat assistant that answers with sentences from the crawled pages (faster sentence scoring by Yazen) | Team | ✅ after week 6 |
 | Did you mean (spelling correction from the index), "exact phrase" search | Team | ✅ December |
 | Pictures next to the results | Team | ✅ |
-| Tests on every pull request (GitHub Actions) | Elpi | ✅ 390 tests ([testing](docs/report/testing-section.md)) |
+| Tests on every pull request (GitHub Actions) | Elpi | ✅ 392 tests ([testing](docs/report/testing-section.md)) |
 | Public website (Render) – 20 of 20 test queries under 1 s, median 189 ms | Mohammed | ✅ [iris-search-re83.onrender.com](https://iris-search-re83.onrender.com) |
 
 ## Roadmap
@@ -151,7 +151,7 @@ IRIS-Search-Engine/
 ├── ranker/             rank(query, k): TF-IDF + cosine similarity; check of the 20 test queries
 ├── web/                Flask app: start page, results, history, assistant (/chat), /explain, /how-it-works, /database, /search and /suggest APIs
 ├── infra/              backup, restore, data-quality check, smoke test
-├── tests/              390 pytest tests for every module
+├── tests/              392 pytest tests for every module
 ├── docs/               requirements, contracts, schema, test queries, meeting notes
 │   ├── report/         draft sections of the final report
 │   └── weekly/         weekly submission notes

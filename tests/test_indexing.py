@@ -333,3 +333,22 @@ def test_a_start_address_that_redirects_to_www_is_crawled_where_it_moved():
                             request=request, headers={"Content-Type": "text/html"})
     followed = [item.url for item in spider.parse(response) if isinstance(item, Request)]
     assert followed == ["https://www.example.com/docs/a.html"]
+
+
+def test_deleting_a_website_also_removes_its_crawl_from_the_indexing_page(database):
+    cursor = database["cursor"]
+    job_id = jobs.create_job(cursor, "https://a.example/", 20)
+    jobs.update_job(cursor, job_id, status="done", progress={"queue": {"size": 3, "next": []}})
+    jobs.finish_site(cursor, "a.example", "https://a.example/", 20)
+    assert jobs.status(cursor)["job"]["id"] == job_id
+    app.test_client().post("/indexing/sites/a.example/delete", json={})
+    state = jobs.status(cursor)
+    assert state["job"] is None and state["sites"] == []          # no old crawl or queue left on the page
+    assert "data-job hidden" in app.test_client().get("/indexing").get_data(as_text=True)
+
+
+def test_start_page_has_the_indexing_button_and_a_way_back_to_the_welcome_page(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    html = app.test_client().get("/search-engine").get_data(as_text=True)
+    assert 'class="history-link" href="/indexing">' in html                      # a button like Search history
+    assert '<a class="home-back" href="/">&larr; Welcome page</a>' in html

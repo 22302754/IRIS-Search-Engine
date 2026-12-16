@@ -729,3 +729,5 @@ ol.index-links li.index-empty::before { content: none; }
 
 .home-site { margin: 14px 0 0; color: var(--muted); font-size: 14px; text-align: center; }
 .home-site a { color: var(--teal); }
+
+.home-footer .site-links a.home-back { color: var(--teal); font-weight: 650; }

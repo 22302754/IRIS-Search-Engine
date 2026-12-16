@@ -6,6 +6,7 @@
   <title>IRIS · How results are sorted</title>
   <link rel="icon" href="{{ url_for('static', filename='iris-logo.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=asset_version) }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='index-demo.css', v=asset_version) }}">
 </head>
 <body class="results-view">
   <header class="site-header results-header">
@@ -22,6 +23,44 @@
         <p class="eyebrow">HOW IRIS WORKS</p>
         <h1>How results are sorted</h1>
         <p class="site-filter">Results are sorted by score, highest first. Only pages that contain every word of the query are shown.</p>
+      </div>
+    </section>
+
+    <section id="index" class="index-demo" data-index-demo aria-labelledby="index-demo-title">
+      <div class="index-demo__lookup">
+        <h2 id="index-demo-title">Look up a page in the index</h2>
+        <p class="index-demo__description">Enter a page address to see whether IRIS has indexed it.</p>
+
+        <form class="index-demo__form" data-index-form action="{{ url_for('index_lookup') }}" method="post">
+          <label for="index-demo-url">Page URL</label>
+          <input id="index-demo-url" name="url" type="text" inputmode="url" placeholder="https://ciu.edu.tr"
+                 maxlength="2048" required autocomplete="url" autocapitalize="none" spellcheck="false">
+          <div class="index-demo__actions">
+            <button class="index-demo__start" type="submit">Start</button>
+            <button class="index-demo__stop" type="button" data-index-stop disabled>Stop</button>
+          </div>
+        </form>
+
+        <p class="index-demo__status" data-index-status role="status"></p>
+        <ul class="index-demo__results" data-index-results role="list" aria-label="Index lookup results"></ul>
+      </div>
+
+      <div class="index-demo__timeline">
+        <h3>Search steps</h3>
+        <ol class="index-demo__steps" role="list">
+          <li data-index-step="url" data-state="pending">
+            <strong>Check the URL</strong>
+            <span data-step-detail>Check the page address.</span>
+          </li>
+          <li data-index-step="lookup" data-state="pending">
+            <strong>Search the index</strong>
+            <span data-step-detail>Look for the address in the IRIS index.</span>
+          </li>
+          <li data-index-step="results" data-state="pending">
+            <strong>Show results</strong>
+            <span data-step-detail>Show the matching page if it was indexed.</span>
+          </li>
+        </ol>
       </div>
     </section>
 
@@ -67,6 +106,7 @@
     <span>TF-IDF · COSINE</span>
   </footer>
   <script src="{{ url_for('static', filename='iris.js', v=asset_version) }}"></script>
+  <script src="{{ url_for('static', filename='index-demo.js', v=asset_version) }}" defer></script>
   {% include "_chat_widget.html" %}
 </body>
 </html>

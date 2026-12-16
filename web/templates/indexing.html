@@ -39,7 +39,7 @@
       <form class="index-form" action="{{ url_for('indexing_start') }}" method="post" data-index-form>
         <label class="visually-hidden" for="index-url">Website address</label>
         <input id="index-url" type="text" name="url" inputmode="url" autocomplete="off" required maxlength="500"
-               placeholder="https://flask.palletsprojects.com" {% if job and job.active %}disabled{% endif %}>
+               placeholder="https://example.com" {% if job and job.active %}disabled{% endif %}>
         <label class="visually-hidden" for="index-pages">Pages</label>
         <select id="index-pages" name="max_pages" {% if job and job.active %}disabled{% endif %}>
           {% for limit in page_limits %}<option value="{{ limit }}" {% if limit == default_limit %}selected{% endif %}>Up to {{ limit }} pages</option>{% endfor %}

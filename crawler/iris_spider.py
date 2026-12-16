@@ -282,18 +282,28 @@ class IrisSpider(scrapy.Spider):
                 self.logger.info("Not an HTML page (Content-Type %r): %s",
                                  _header(response, "Content-Type"), response.url)
             return
-        if not rules.accepts(url):             # a redirect led outside the allowed area
-            self.skipped["redirect_outside"] += 1
-            return
-        if url in self.seen_run:               # e.g. two URLs redirecting to the same page
+        depth = response.meta.get("depth", 0)
+        start_page = depth == 0
+        if start_page and response.meta.get("redirect_urls"):
+            moved_to = _host_of(url)           # the start address moved, e.g. example.com -> www.example.com:
+            if moved_to and moved_to != rules.host:   # crawl the website where it really is
+                self.logger.info("Start address moved to %s: crawling that host.", moved_to)
+                rules.host = moved_to
+        if not rules.accepts(url):
+            if not start_page:                 # a redirect led outside the allowed area
+                self.skipped["redirect_outside"] += 1
+                return
+            # the start page itself is excluded by the site's rules (e.g. Wikipedia's Main_Page, a menu):
+            # it is not saved, but its links are still followed
+            self.skipped["start_page_not_saved"] += 1
+        elif url in self.seen_run:             # e.g. two URLs redirecting to the same page
             self.skipped["duplicate_url"] += 1
             return
-        self.seen_run.add(url)
-
-        yield from self.save_page(response, html, url, site, rules)
+        else:
+            self.seen_run.add(url)
+            yield from self.save_page(response, html, url, site, rules)
 
         # follow links (also from unchanged pages, so new pages below them are found)
-        depth = response.meta.get("depth", 0)
         if depth >= rules.max_depth:
             return
         for href in scrapy.Selector(text=html).css("a::attr(href)").getall():
@@ -423,6 +433,14 @@ def page_html(response):
     if isinstance(response, scrapy.http.TextResponse):
         return response.text
     return response.body.decode("utf-8", errors="replace")
+
+
+def _host_of(url):
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if parts.port and parts.port not in (80, 443):
+        host = f"{host}:{parts.port}"
+    return host
 
 
 def _header(response, name):

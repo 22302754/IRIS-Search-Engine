@@ -276,3 +276,60 @@ def test_search_all_websites_appears_only_with_two_or_more_websites(database, mo
     assert '<input type="hidden" name="site" value="a.example">' in html
     assert "Searching only in <b>a.example</b>" in html and "search all indexed websites" in html
     assert "search all indexed websites" in client.get("/results?q=alpha&site=a.example").get_data(as_text=True)
+
+
+def test_the_address_box_shows_a_neutral_example(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    html = app.test_client().get("/indexing").get_data(as_text=True)
+    assert 'placeholder="https://example.com"' in html and "palletsprojects" not in html
+
+
+def _start_page_test_site(tmp_path, start_html):
+    (tmp_path / "Main_Page.html").write_text(start_html, encoding="utf-8")
+    for name in ("a", "b"):
+        (tmp_path / f"{name}.html").write_text(_page(f"Article {name}", []), encoding="utf-8")
+
+
+def test_a_start_page_that_is_only_a_menu_still_leads_to_its_links(database, tmp_path):
+    """Like https://en.wikipedia.org/wiki/Main_Page: the start page is not saved, its articles are."""
+    _start_page_test_site(tmp_path, "<html><head><title>Main</title></head><body><a href='a.html'>a</a>"
+                                    "<a href='b.html'>b</a></body></html>")
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(tmp_path))
+    handler.log_message = lambda *args: None
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        job_id = jobs.create_job(database["cursor"], f"http://127.0.0.1:{server.server_address[1]}/Main_Page.html", 20)
+        job = _run_job(database, job_id)
+    finally:
+        server.shutdown()
+    assert job["status"] == "done" and job["pages_saved"] == 2
+
+
+def test_wikipedia_main_page_is_not_saved_but_its_articles_are_followed():
+    from scrapy.http import HtmlResponse, Request
+
+    from crawler.iris_spider import IrisSpider
+
+    spider = IrisSpider(start_url="https://en.wikipedia.org/wiki/Main_Page", max_pages=20)
+    html = ("<html><body><a href='/wiki/Web_crawler'>c</a><a href='/wiki/Special:Random'>r</a>"
+            "<a href='https://de.wikipedia.org/wiki/X'>de</a></body></html>")
+    request = Request("https://en.wikipedia.org/wiki/Main_Page", meta={"site": "en.wikipedia.org", "depth": 0})
+    response = HtmlResponse(request.url, body=html.encode(), request=request, headers={"Content-Type": "text/html"})
+    followed = [item.url for item in spider.parse(response) if isinstance(item, Request)]
+    assert followed == ["https://en.wikipedia.org/wiki/Web_crawler"]      # not Special: pages, not other languages
+    assert spider.skipped["start_page_not_saved"] == 1
+
+
+def test_a_start_address_that_redirects_to_www_is_crawled_where_it_moved():
+    from scrapy.http import HtmlResponse, Request
+
+    from crawler.iris_spider import IrisSpider
+
+    spider = IrisSpider(start_url="https://example.com/", max_pages=20)
+    request = Request("https://www.example.com/", meta={"site": "example.com", "depth": 0,
+                                                       "redirect_urls": ["https://example.com/"]})
+    response = HtmlResponse(request.url, body=b"<html><body><a href='/docs/a.html'>a</a></body></html>",
+                            request=request, headers={"Content-Type": "text/html"})
+    followed = [item.url for item in spider.parse(response) if isinstance(item, Request)]
+    assert followed == ["https://www.example.com/docs/a.html"]

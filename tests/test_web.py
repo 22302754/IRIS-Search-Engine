@@ -35,19 +35,11 @@ def test_landing_page_links_to_search(search_results):
     diagram_start = page.index(b'<section class="landing-diagram"')
     intro = page[intro_start:diagram_start]
 
-    index_start = intro.index(b'<div class="landing-index">')
-    index_end = intro.index(b"</div>", index_start)
-    index_section = intro[index_start:index_end]
-    index_link = b'<a class="landing-cta" href="/how-it-works#index">Index</a>'
-    assert index_section.index(b"<h2>Index with <span>IRIS</span></h2>") < index_section.index(b"<p>")
-    assert index_section.index(b"</p>") < index_section.index(index_link)
-
-    search_start = intro.index(b'<div class="landing-search">', index_end)
-    search_end = intro.index(b"</div>", search_start)
-    search_section = intro[search_start:search_end]
-    search_link = b'<a class="landing-cta" href="/search-engine">Start searching</a>'
-    assert search_section.index(b"<h1>Search with <span>IRIS</span></h1>") < search_section.index(b"<p>")
-    assert search_section.index(b"</p>") < search_section.index(search_link)
+    # supervisor (December): "Index with IRIS" + Start indexing above "Search with IRIS" + Start searching
+    index_at = intro.index(b'Index with <span>IRIS.</span>')
+    search_at = intro.index(b'Search with <span>IRIS.</span>')
+    assert index_at < intro.index(b'<a class="landing-cta" href="/indexing">Start indexing</a>') < search_at
+    assert search_at < intro.index(b'<a class="landing-cta" href="/search-engine">Start searching</a>')
 
     explanation = get_page("/how-it-works")
     assert explanation.status_code == 200

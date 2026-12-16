@@ -37,6 +37,7 @@
         {% if total and results and results[0].match == "address" %}<p class="sort-note">This is a web address: these are the crawled pages at it, the exact address first.</p>
         {% elif total %}<p class="sort-note">Sorted by score, highest first · score = cosine similarity + title bonus + formatting bonus ·
           <a href="{{ url_for('how_it_works') }}">how scores work</a></p>{% endif %}
+        {% if did_you_mean %}<p class="did-you-mean">Did you mean <a href="{{ url_for('results', q=did_you_mean, site=site or None) }}"><b><i>{{ did_you_mean }}</i></b></a>?</p>{% endif %}
         {% if site %}<p class="site-filter">Only in <b>{{ site_labels[site] }}</b> · <a href="{{ url_for('results', q=query) }}">search all sites</a></p>{% endif %}
       </div>
       <p class="result-count">

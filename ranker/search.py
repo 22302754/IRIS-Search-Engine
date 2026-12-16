@@ -5,7 +5,8 @@ The search page's ranking in two database round trips (instead of about nine).
     total, results = search_page(connection, "inverted index", page=1, per_page=10, site=None)
 
 It gives exactly the scores of rank() (TF-IDF weights, cosine similarity), keeps only the pages that contain
-every query word somewhere - text, title, description or web address - (and are on `site`), adds the title, formatting and address
+every query word somewhere - text, title, description or web address - (and are on `site`; a "quoted phrase" must
+appear word for word), adds the title, formatting and address
 bonuses of ranker.explain, and returns the requested page of results with the data the results page shows. rank() itself is unchanged and is still the reference: the tests
 check that both give the same cosine scores.
 
@@ -20,6 +21,30 @@ from ranker.explain import final_score, is_navigation_page, matches_query, query
 SNIPPET_WINDOW = 1500      # characters of page text sent for each result's snippet
 SNIPPET_LEAD = 400         # of which this many come before the first query word
 SHARED_IMAGE_LIMIT = 5     # a picture used by more pages than this is a logo: no picture is shown
+_PHRASE = re.compile(r'"([^"]+)"')
+
+
+def phrases_of(query):
+    """Quoted parts of a query with two or more words, as lists of words: 'a "inverted index" b' -> [["inverted",
+    "index"]]. A page must contain each phrase word for word (in its text or title)."""
+    found = []
+    for quoted in _PHRASE.findall(query or ""):
+        words = re.findall(r"[^\W_]+", quoted.lower())
+        if len(words) >= 2:
+            found.append(words)
+    return found
+
+
+def _phrase_pattern(words):
+    """PostgreSQL regular expression: the words in this order, separated only by spaces or punctuation."""
+    return r"\m" + r"[^[:alnum:]]+".join(words) + r"\M"
+
+
+_PHRASE_SQL = """
+SELECT id FROM pages
+WHERE id = ANY(%(ids)s)
+  AND (SELECT bool_and(pages.text ~* p OR pages.title ~* p) FROM unnest(%(patterns)s::text[]) AS p)
+"""
 
 _SCORES_SQL = """
 WITH q(term, qtf) AS (SELECT * FROM unnest(%(terms)s::text[], %(qtfs)s::int[])),
@@ -135,6 +160,12 @@ def search_page(connection, query, page=1, per_page=10, site=None):
                                         is_navigation_page(url, title), url_share(terms, url)), cosine)
                   for page_id, cosine, title, emph_hits, url, found, description in cursor.fetchall()
                   if matches_query(terms, found, url, title, description)]
+        phrases = phrases_of(query)
+        if phrases and scored:                              # "exact phrase": keep the pages that contain it
+            cursor.execute(_PHRASE_SQL, {"ids": [row[0] for row in scored],
+                                         "patterns": [_phrase_pattern(words) for words in phrases]})
+            keep = {row[0] for row in cursor.fetchall()}
+            scored = [row for row in scored if row[0] in keep]
         scored.sort(key=lambda row: (-row[1], row[0]))
         total = len(scored)
         start = (max(page, 1) - 1) * per_page

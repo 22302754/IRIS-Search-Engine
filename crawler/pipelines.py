@@ -113,11 +113,17 @@ def read_jsonl(path, deleted=None):
 
 # --------------------------------------------------------------------------- PostgreSQL
 class PostgresPipeline:
+    """Saves pages to PostgreSQL in batches, on a background thread.
+
+    Each batch is written by a one-thread pool (ThreadPoolExecutor), so the crawler's event loop never waits for
+    the database: on Render every query is a round trip to the cloud database, and while the loop waited, none of
+    the parallel downloads could move on. One worker keeps the batches in order."""
     BATCH = 25
 
     def __init__(self):
         self.conn = None
         self.buffer = []
+        self.writer = None
         self.pending = 0
         self.inserted = 0
         self.updated = 0
@@ -178,15 +184,34 @@ class PostgresPipeline:
             return item
         self.buffer.append(dict(item))
         if len(self.buffer) >= self.BATCH:
-            self.flush()
+            items, self.buffer = self.buffer, []
+            if self.writer is None:
+                from concurrent.futures import ThreadPoolExecutor
+
+                self.writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="iris-db")
+            self.writer.submit(self._write_logged, items, spider or self.crawler.spider)
         return item
 
+    def _write_logged(self, items, spider):
+        try:
+            self._write(items)
+        except Exception as exc:                  # one lost batch must not stop the crawl
+            spider.logger.error("Could not save %d pages to PostgreSQL: %s", len(items), exc)
+            try:
+                self.conn.rollback()
+            except Exception:
+                pass
+
     def flush(self):
+        """Write what is buffered now (on the calling thread)."""
         if self.conn is None or not self.buffer:
             return
+        items, self.buffer = self.buffer, []
+        self._write(items)
+
+    def _write(self, items):
         from psycopg2.extras import execute_batch, execute_values
 
-        items, self.buffer = self.buffer, []
         deletes = [i["url"] for i in items if i.get("action") == "delete"]
         updates = [i for i in items if i.get("action") == "update"]
         inserts = [i for i in items if i.get("action") not in ("delete", "update")]
@@ -208,6 +233,9 @@ class PostgresPipeline:
         spider = spider or self.crawler.spider
         if self.conn is None:
             return
+        if self.writer is not None:               # the batches still being written finish first
+            self.writer.shutdown(wait=True)
+            self.writer = None
         self.flush()
         self.conn.commit()
         self.conn.close()

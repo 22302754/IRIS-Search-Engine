@@ -91,6 +91,12 @@ italic, underline or a sub-heading + 0.05 × query words in the page's web addre
   indexing time). A 300-page test website with 2,500 words per page and 0.25 s per page is crawled and indexed in
   about 8 seconds (35 s before the stemming cache, over 5 minutes at one page per second); after **Stop indexing**
   the job is finished in about 1 second.
+- **No waiting for the database.** On Render every query is a round trip to the cloud database. Page batches and
+  progress updates are written by background threads (a `ThreadPoolExecutor` each), so the parallel downloads
+  never wait for a query; after the crawl, the index update uses one connection, sends postings with one `COPY`
+  stream and merges the statistics queries into single round trips, and the `VACUUM ANALYZE` runs after the job
+  already shows Done/Stopped. With a simulated 150 ms round trip, Stop finished in about 7 s with 150 pages instead
+  of 11.5 s with 8 pages, and the crawl saved about 20 times more pages in the same time.
 - Every half second the job writes its progress and a copy of the crawl queue to its `crawl_jobs` row; the page
   reads it every second. [crawler/queue_view.py](crawler/queue_view.py) watches Scrapy's scheduler: each link that
   enters the queue, is refused as a duplicate, or is taken out to be downloaded.

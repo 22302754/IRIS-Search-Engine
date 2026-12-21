@@ -752,3 +752,10 @@ ol.index-links li.index-empty::before { content: none; }
 .index-how-steps b { color: var(--navy); }
 .index-how code { padding: 1px 5px; border-radius: 4px; background: var(--teal-pale); font-size: 12.5px; }
 @media (max-width: 860px) { .index-stages { grid-template-columns: repeat(2, 1fr); } }
+
+/* explanations on the indexing panel */
+.index-buttons-help { margin: 10px 4px 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.index-buttons-help b { color: var(--navy); }
+.index-numbers div { display: flex; flex-direction: column; }
+.index-hint { margin: 6px 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+.index-q { display: inline-flex; width: 20px; height: 20px; flex: 0 0 20px; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 50%; color: var(--muted); background: #fff; font-size: 12px; font-weight: 700; text-decoration: none; cursor: help; }

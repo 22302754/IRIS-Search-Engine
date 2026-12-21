@@ -47,6 +47,9 @@
         <button type="submit" class="index-stop" {% if not (job and job.active) %}disabled{% endif %}>Stop indexing</button>
       </form>
     </div>
+    <p class="index-buttons-help"><b>Start indexing</b> sends IRIS to the address you typed: it reads robots.txt,
+      then downloads the pages of that website one link after another. <b>Stop indexing</b> ends the download at
+      once; the pages saved until then are still put in the index, so you can search them.</p>
     <p class="index-error" data-index-error {% if not error %}hidden{% endif %}>{{ error }}</p>
 
     <section class="index-job" data-job {% if not job %}hidden{% endif %} aria-live="polite">
@@ -56,6 +59,7 @@
           <strong data-field="site">{{ job.site if job else '' }}</strong>
           <span class="index-job-url" data-field="url">{{ job.url if job else '' }}</span>
         </div>
+        <abbr class="index-q" title="Status: Starting → Crawling (downloading pages) → Building the index → Done. Stopped means you pressed Stop; the pages saved are still indexed. The clock is the time the crawl has been running.">?</abbr>
         <span class="index-time" data-field="time">{% if job %}{{ job.seconds // 60 }}:{{ '%02d' % (job.seconds % 60) }}{% endif %}</span>
       </div>
       {% set stage = {"queued": 1, "crawling": 1, "indexing": 3, "done": 5, "stopped": 5}.get(job.status, 0) if job else 0 %}
@@ -70,12 +74,12 @@
       </p>
 
       <dl class="index-numbers">
-        <div><dt>In the queue</dt><dd data-field="queue_size">{{ queue.get("size", 0) }}</dd></div>
-        <div><dt>Downloaded</dt><dd data-field="downloaded">{{ progress.get("downloaded", 0) }}</dd></div>
-        <div><dt>Saved</dt><dd data-field="saved">{{ progress.get("saved", 0) }}</dd></div>
-        <div><dt>Duplicate links skipped</dt><dd data-field="duplicates">{{ queue.get("duplicates", 0) }}</dd></div>
-        <div><dt>Blocked by robots.txt</dt><dd data-field="robots">{{ progress.get("robots_forbidden", 0) }}</dd></div>
-        <div><dt>Errors</dt><dd data-field="errors">{{ progress.get("errors", 0) }}</dd></div>
+        <div><dt>In the queue</dt><dd data-field="queue_size">{{ queue.get("size", 0) }}</dd><p class="index-hint">Links found on the pages that are waiting to be downloaded.</p></div>
+        <div><dt>Downloaded</dt><dd data-field="downloaded">{{ progress.get("downloaded", 0) }}</dd><p class="index-hint">Pages the crawler has fetched from the website (robots.txt included).</p></div>
+        <div><dt>Saved</dt><dd data-field="saved">{{ progress.get("saved", 0) }}</dd><p class="index-hint">Pages whose text was kept. Fewer than downloaded: copies and pages with almost no text are not saved.</p></div>
+        <div><dt>Duplicate links skipped</dt><dd data-field="duplicates">{{ queue.get("duplicates", 0) }}</dd><p class="index-hint">Links not added to the queue because they were already in it or already visited.</p></div>
+        <div><dt>Blocked by robots.txt</dt><dd data-field="robots">{{ progress.get("robots_forbidden", 0) }}</dd><p class="index-hint">Pages the website asks crawlers not to visit; IRIS respects that.</p></div>
+        <div><dt>Errors</dt><dd data-field="errors">{{ progress.get("errors", 0) }}</dd><p class="index-hint">Pages that could not be downloaded (broken link, server error, time-out).</p></div>
       </dl>
 
       <div class="index-queue">

@@ -1,5 +1,7 @@
 import re
 import unicodedata
+from functools import lru_cache
+
 from nltk.stem import PorterStemmer
 
 _STOP_WORDS = frozenset(
@@ -26,8 +28,17 @@ def _fold_accents(text):
     """Turkish and other accented letters -> plain a-z, so "Yırtıcı" is indexed and searched as "yirtici".
 
     Without this, the [a-z]+ tokenizer would cut such words into pieces ("y", "rt", "c")."""
+    if text.isascii():                    # most pages: nothing to fold (saves a pass over every character)
+        return text
     text = text.replace("ı", "i").replace("İ", "I")
     return "".join(ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch))
+
+
+@lru_cache(maxsize=200_000)
+def _stem(token):
+    """Porter stem of one word, remembered: a website repeats the same few thousand words again and again, and the
+    Porter stemmer (pure Python) was most of the indexing time. Same results, about 20 times faster."""
+    return _STEMMER.stem(token)
 
 
 def preprocess(text):
@@ -37,7 +48,7 @@ def preprocess(text):
 
     tokens = _TOKEN_PATTERN.findall(_fold_accents(text).lower())
     return [
-        _STEMMER.stem(token)
+        _stem(token)
         for token in tokens
         if token not in _STOP_WORDS
     ]

@@ -20,7 +20,7 @@ import socket
 from urllib.parse import urlsplit, urlunsplit
 
 NO_LIMIT = 0                 # max_pages 0: no page limit, the crawl runs until the website ends or Stop is pressed
-CRAWL_WORKERS = 16           # downloads at the same time (a pool of parallel workers), see crawler.index_job
+CRAWL_WORKERS = 32           # downloads at the same time (a pool of parallel workers), see crawler.index_job
 MAX_DEPTH = 3
 STALE_SECONDS = 120          # an active job that sent no progress for this long is "interrupted"
 ACTIVE = ("queued", "crawling", "indexing")

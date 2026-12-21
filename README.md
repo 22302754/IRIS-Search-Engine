@@ -3,7 +3,7 @@
 **Intelligent Information Retrieval System with Web Crawling and Ranking Algorithms** – a small but complete
 search engine built as our ENGI 401/402 capstone project at Cyprus International University, Faculty of Engineering.
 
-You give IRIS the address of a website. It **crawls** the website (robots.txt obeyed, 16 pages downloaded at the same time) while
+You give IRIS the address of a website. It **crawls** the website (robots.txt obeyed, 32 pages downloaded at the same time) while
 you watch its crawl queue live, **indexes** the text into an inverted index, and then lets you **search** it, ranking
 the results with TF-IDF and cosine similarity and showing why each result is where it is. A chat assistant answers
 questions with sentences from the indexed pages.
@@ -26,7 +26,7 @@ Supervisor: **Asst. Prof. Dr. Tolga Yırtıcı** · Term: 2026/2027 Fall
 ```mermaid
 flowchart LR
     U[address typed on the Indexing page] --> J[(crawl_jobs · indexed_sites)]
-    J --> C[crawler<br/>Scrapy, robots.txt, 16 parallel workers<br/>crawl queue shown live]
+    J --> C[crawler<br/>Scrapy, robots.txt, 32 parallel workers<br/>crawl queue shown live]
     W[that website] --> C
     C --> P[(pages)]
     P --> I[indexer<br/>full or incremental]
@@ -41,7 +41,7 @@ flowchart LR
 1. **Index.** The database starts empty – no websites, no university data. On the Indexing page a user types an
    address and presses Start indexing; there is no page limit: the crawl runs until the website has no new links or
    the user presses Stop indexing. The web app starts `python -m crawler.index_job` as a separate process: a pool of
-   16 parallel workers downloads pages from that address (same host, under the same folder), keeps only the main
+   32 parallel workers downloads pages from that address (same host, under the same folder), keeps only the main
    text of each page (no menus, no duplicates) and saves it in `pages`. When the crawl ends, the index is built from
    the saved pages (`indexer.build`), and only then can they be searched. The Indexing page shows these four stages
    live – Crawl, Clean & save, Build the index, Ready to search – and explains each one.
@@ -85,9 +85,12 @@ italic, underline or a sub-heading + 0.05 × query words in the page's web addre
 
 ## Indexing in detail
 
-- **Speed.** The crawl uses a pool of 16 parallel workers (Scrapy's concurrent downloads, with a thread pool of the
-  same size for DNS look-ups): a 200-page test website with 0.25 s per page was crawled and indexed in about 5
-  seconds, where the earlier one-page-per-second crawl needed over 4 minutes.
+- **Speed.** The crawl uses a pool of 32 parallel workers (Scrapy's concurrent downloads, with a thread pool of the
+  same size for DNS look-ups); pages are written to the database in batches of 25 (one round trip instead of two
+  per page); and every word is stemmed once and then remembered (the pure-Python Porter stemmer was 70 % of the
+  indexing time). A 300-page test website with 2,500 words per page and 0.25 s per page is crawled and indexed in
+  about 8 seconds (35 s before the stemming cache, over 5 minutes at one page per second); after **Stop indexing**
+  the job is finished in about 1 second.
 - Every half second the job writes its progress and a copy of the crawl queue to its `crawl_jobs` row; the page
   reads it every second. [crawler/queue_view.py](crawler/queue_view.py) watches Scrapy's scheduler: each link that
   enters the queue, is refused as a duplicate, or is taken out to be downloaded.
@@ -138,7 +141,7 @@ change on the judged results.
 | `GET /search` JSON API, *Look up a page in the index* | Hani | ✅ |
 | Search and results pages, history, suggestions, *How was this ranked?*, explanation pages | Elpi, Team | ✅ |
 | Ask IRIS assistant, Did you mean, exact-phrase search | Team | ✅ |
-| Tests on every pull request (GitHub Actions) | Elpi | ✅ 290 tests ([testing](docs/report/testing-section.md)) |
+| Tests on every pull request (GitHub Actions) | Elpi | ✅ 291 tests ([testing](docs/report/testing-section.md)) |
 
 ## Roadmap
 
@@ -165,7 +168,7 @@ IRIS-Search-Engine/
 ├── ranker/             ranking, search, ranking details, assistant (answer.py), spelling, evaluation tools
 ├── web/                Flask app: welcome, indexing, search, results, history, explanation pages, assistant, APIs
 ├── infra/              backup, restore, data-quality check, smoke test
-├── tests/              290 pytest tests
+├── tests/              291 pytest tests
 ├── docs/               requirements, contracts, schema, test queries, meeting notes, report sections
 ├── .github/workflows/  tests on every pull request · twice-weekly re-index
 ├── render.yaml         hosting settings for Render

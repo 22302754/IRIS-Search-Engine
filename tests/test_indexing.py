@@ -417,3 +417,15 @@ def test_every_part_of_the_indexing_panel_explains_itself(monkeypatch):
     assert "<b>Stop indexing</b> ends the download" in html and "<b>Start indexing</b> sends IRIS" in html
     assert 'class="index-q" title="Status:' in html
     assert "Links found on the pages wait here" in html and "The newest first" in html
+
+
+def test_cached_stemming_gives_the_same_terms_as_the_porter_stemmer():
+    from nltk.stem import PorterStemmer
+
+    from preprocessing.preprocess import _stem, preprocess
+
+    words = "crawling crawled crawler indexes indexing ranked relational connections Yırtıcı".split()
+    porter = PorterStemmer()
+    assert preprocess(" ".join(words)) == [porter.stem(w) for w in "crawling crawled crawler indexes indexing ranked relational connections yirtici".split()]
+    preprocess("crawling " * 1000)
+    assert _stem.cache_info().hits >= 999                # each word is stemmed once, then remembered

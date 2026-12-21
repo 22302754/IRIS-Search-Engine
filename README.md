@@ -3,7 +3,7 @@
 **Intelligent Information Retrieval System with Web Crawling and Ranking Algorithms** – a small but complete
 search engine built as our ENGI 401/402 capstone project at Cyprus International University, Faculty of Engineering.
 
-You give IRIS the address of a website. It **crawls** the website (robots.txt obeyed, one page per second) while
+You give IRIS the address of a website. It **crawls** the website (robots.txt obeyed, 16 pages downloaded at the same time) while
 you watch its crawl queue live, **indexes** the text into an inverted index, and then lets you **search** it, ranking
 the results with TF-IDF and cosine similarity and showing why each result is where it is. A chat assistant answers
 questions with sentences from the indexed pages.
@@ -26,7 +26,7 @@ Supervisor: **Asst. Prof. Dr. Tolga Yırtıcı** · Term: 2026/2027 Fall
 ```mermaid
 flowchart LR
     U[address typed on the Indexing page] --> J[(crawl_jobs · indexed_sites)]
-    J --> C[crawler<br/>Scrapy, robots.txt, 1 req/s<br/>crawl queue shown live]
+    J --> C[crawler<br/>Scrapy, robots.txt, 16 parallel workers<br/>crawl queue shown live]
     W[that website] --> C
     C --> P[(pages)]
     P --> I[indexer<br/>full or incremental]
@@ -38,10 +38,13 @@ flowchart LR
     PP -.-> R
 ```
 
-1. **Index.** The database starts empty. On the Indexing page a user types an address and chooses up to 20, 50,
-   100 or 200 pages. The web app starts `python -m crawler.index_job` as a separate process: it crawls from that
-   address (same host, under the same folder, depth up to 3), keeps only the main text of each page (no menus, no
-   duplicates), saves it in `pages`, then updates the index (`indexer.build`), so the new pages can be searched at once.
+1. **Index.** The database starts empty – no websites, no university data. On the Indexing page a user types an
+   address and presses Start indexing; there is no page limit: the crawl runs until the website has no new links or
+   the user presses Stop indexing. The web app starts `python -m crawler.index_job` as a separate process: a pool of
+   16 parallel workers downloads pages from that address (same host, under the same folder), keeps only the main
+   text of each page (no menus, no duplicates) and saves it in `pages`. When the crawl ends, the index is built from
+   the saved pages (`indexer.build`), and only then can they be searched. The Indexing page shows these four stages
+   live – Crawl, Clean & save, Build the index, Ready to search – and explains each one.
 2. **Search.** A query goes through the same pre-processing as the pages, is matched against the inverted index and
    ranked (formula below). Every result has a *How was this ranked?* page with every number behind its score.
 
@@ -53,9 +56,9 @@ The names, table columns and JSON formats that connect the modules are fixed in
 | Page | What it shows |
 | --- | --- |
 | Welcome (`/`) | **Index with IRIS** (Start indexing) above **Search with IRIS** (Start searching) |
-| [Indexing](https://iris-search-re83.onrender.com/indexing) (`/indexing`) | Type a website's address, choose the number of pages, **Start indexing**. Live progress: pages in the queue, downloaded, saved, duplicate links skipped, pages blocked by robots.txt, errors. The **crawl queue**: the links waiting, in the order they will be visited (breadth-first, then first-in-first-out), and the links just taken from it. **Stop indexing** stops the crawl at once; the pages saved until then are still indexed. The indexed websites can be searched, re-indexed or deleted (deleting also removes their crawl from the page) |
+| [Indexing](https://iris-search-re83.onrender.com/indexing) (`/indexing`) | Type a website's address and press **Start indexing** (no page limit). The four stages of indexing, live. Live progress: pages in the queue, downloaded, saved, duplicate links skipped, pages blocked by robots.txt, errors. The **crawl queue**: the links waiting, in the order they will be visited (breadth-first, then first-in-first-out), and the links just taken from it. **Stop indexing** stops the crawl at once; the pages saved until then are still indexed. The indexed websites can be searched, re-indexed or deleted (deleting also removes their crawl from the page) |
 | Search (`/search-engine`) | A simple start page like Google: the IRIS search box with recent searches and suggestions while typing |
-| Results (`/results`) | Up to 10 results per page with the query words in bold, a picture when the page has one, and official CIU links or dates above them when they match |
+| Results (`/results`) | Up to 10 results per page with the query words in bold, and a picture when the page has one |
 | *How was this ranked?* (`/explain`) | TF, DF, IDF, cosine similarity and every bonus behind one result's score |
 | [Search history](https://iris-search-re83.onrender.com/history) | Every search made in this browser; click one to see its results again. Kept only in the browser |
 | [How results are sorted](https://iris-search-re83.onrender.com/how-it-works) | Crawl → index → rank, the score formula, and *Look up a page in the index*: enter an address and see step by step whether IRIS has indexed it |
@@ -74,7 +77,7 @@ italic, underline or a sub-heading + 0.05 × query words in the page's web addre
 - **Did you mean?** When a search finds fewer than 3 pages, IRIS looks for a spelling mistake and offers words that
   really are in the index (`invertd indx` → *inverted index*), using the edit distance between the typed word and
   the index terms ([ranker/spelling.py](ranker/spelling.py)).
-- **Web addresses.** Typing an address (`ciu.edu.tr/en`) shows the indexed pages at that address, the exact one first.
+- **Web addresses.** Typing an address (`example.com/docs`) shows the indexed pages at that address, the exact one first.
 - **One website or all.** With two or more indexed websites, *Search* next to a website searches only that one,
   and *search all indexed websites* goes back to all of them.
 - **Speed.** One search takes two database round trips (covering index on postings); on the public website all 20
@@ -82,6 +85,9 @@ italic, underline or a sub-heading + 0.05 × query words in the page's web addre
 
 ## Indexing in detail
 
+- **Speed.** The crawl uses a pool of 16 parallel workers (Scrapy's concurrent downloads, with a thread pool of the
+  same size for DNS look-ups): a 200-page test website with 0.25 s per page was crawled and indexed in about 5
+  seconds, where the earlier one-page-per-second crawl needed over 4 minutes.
 - Every half second the job writes its progress and a copy of the crawl queue to its `crawl_jobs` row; the page
   reads it every second. [crawler/queue_view.py](crawler/queue_view.py) watches Scrapy's scheduler: each link that
   enters the queue, is refused as a duplicate, or is taken out to be downloaded.
@@ -92,8 +98,7 @@ italic, underline or a sub-heading + 0.05 × query words in the page's web addre
   and assistant answers only from the websites it indexed (`site_owners`). Deleting removes a website from this
   browser; its pages are deleted when no other browser has it.
 - Only one job runs at a time on the server (the database enforces it); another visitor is told to try again in a
-  minute. Addresses inside private networks and the CIU student
-  systems (SIS, Moodle: behind a login, personal data) are refused; they may be linked, never crawled.
+  minute. Addresses inside private networks and student systems behind a login (SIS, Moodle) are refused.
 - A start page that is only a menu (for example Wikipedia's Main Page) is not saved, but its links are followed; a
   start address that redirects (example.com → www.example.com) is crawled where it moved.
 - Re-indexing is incremental: unchanged pages are only checked, changed pages are rewritten, pages that disappeared
@@ -109,8 +114,7 @@ outside AI service. The question goes through the same pre-processing as the ind
 its words are ranked with the normal score; the five best pages are cut into sentences; each sentence is scored by
 the share of the question's IDF weight it contains, plus a little for a better page and for a definition
 ("The inverted index is …" for *What is an inverted index?*). The best three sentences are shown, at most two from
-one page ([ranker/answer.py](ranker/answer.py)). Questions about CIU services and dates also get the official CIU
-cards, which work even when nothing is indexed.
+one page ([ranker/answer.py](ranker/answer.py)).
 
 ## Evaluation
 
@@ -134,7 +138,7 @@ change on the judged results.
 | `GET /search` JSON API, *Look up a page in the index* | Hani | ✅ |
 | Search and results pages, history, suggestions, *How was this ranked?*, explanation pages | Elpi, Team | ✅ |
 | Ask IRIS assistant, Did you mean, exact-phrase search | Team | ✅ |
-| Tests on every pull request (GitHub Actions) | Elpi | ✅ 394 tests ([testing](docs/report/testing-section.md)) |
+| Tests on every pull request (GitHub Actions) | Elpi | ✅ 290 tests ([testing](docs/report/testing-section.md)) |
 
 ## Roadmap
 
@@ -161,7 +165,7 @@ IRIS-Search-Engine/
 ├── ranker/             ranking, search, ranking details, assistant (answer.py), spelling, evaluation tools
 ├── web/                Flask app: welcome, indexing, search, results, history, explanation pages, assistant, APIs
 ├── infra/              backup, restore, data-quality check, smoke test
-├── tests/              394 pytest tests
+├── tests/              290 pytest tests
 ├── docs/               requirements, contracts, schema, test queries, meeting notes, report sections
 ├── .github/workflows/  tests on every pull request · twice-weekly re-index
 ├── render.yaml         hosting settings for Render
@@ -191,7 +195,7 @@ DATABASE_URL=postgresql://...
 | `python3 -m flask --app web.app run --port 8000` | Run IRIS at `http://localhost:8000` |
 | `POST /indexing/start` · `POST /indexing/stop` · `GET /indexing/status` | Start or stop indexing, read the live progress and crawl queue (JSON) |
 | `GET /search?q=<query>` · `GET /suggest?q=<letters>` | One page of results (with `did_you_mean`) · suggestions while typing |
-| `GET /chat/ask?q=<question>` | The assistant's answer: sentences, their pages, CIU cards |
+| `GET /chat/ask?q=<question>` | The assistant's answer: sentences and their pages |
 | `python3 -m crawler.index_job <job id>` | Run one indexing job (the web app starts it); `--build` only updates the index |
 | `python3 -m crawler.reindex_sites` | Re-index every website added on the Indexing page |
 | `python3 -m indexer.build` | Update the index for new or changed pages (`--full` rebuilds everything) |

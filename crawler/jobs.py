@@ -19,8 +19,8 @@ import json
 import socket
 from urllib.parse import urlsplit, urlunsplit
 
-PAGE_LIMITS = (20, 50, 100, 200)
-DEFAULT_PAGE_LIMIT = 50
+NO_LIMIT = 0                 # max_pages 0: no page limit, the crawl runs until the website ends or Stop is pressed
+CRAWL_WORKERS = 16           # downloads at the same time (a pool of parallel workers), see crawler.index_job
 MAX_DEPTH = 3
 STALE_SECONDS = 120          # an active job that sent no progress for this long is "interrupted"
 ACTIVE = ("queued", "crawling", "indexing")
@@ -162,12 +162,13 @@ def normalize_url(raw, allow_private=False):
     return urlunsplit((parts.scheme, parts.netloc.lower(), parts.path or "/", parts.query, ""))
 
 
-def page_limit(value):
+def page_limit(value=None):
+    """Pages to crawl. The Indexing page has no limit any more (supervisor, December): the user presses Stop."""
     try:
         value = int(value)
     except (TypeError, ValueError):
-        return DEFAULT_PAGE_LIMIT
-    return value if value in PAGE_LIMITS else DEFAULT_PAGE_LIMIT
+        return NO_LIMIT
+    return max(value, NO_LIMIT)
 
 
 # --------------------------------------------------------------------------- jobs
@@ -276,7 +277,7 @@ def status(cursor, owner=None):
     job = latest_job(cursor, owner)
     if job is not None:
         job.pop("owner", None)
-    return {"job": job, "sites": list_sites(cursor, owner), "page_limits": list(PAGE_LIMITS)}
+    return {"job": job, "sites": list_sites(cursor, owner), "workers": CRAWL_WORKERS}
 
 
 def site_settings(cursor, site, owner=None):

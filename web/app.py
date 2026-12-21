@@ -28,14 +28,13 @@ except ImportError:
     TITLE_BONUS, FORMAT_BONUS, NAVIGATION_FACTOR, URL_BONUS = 0.1, 0.05, 0.5, 0.05
 
 app = Flask(__name__)
-app.config["CIU_USE_PGVECTOR"] = os.environ.get("IRIS_CIU_PGVECTOR") == "1"
 
 
 @app.context_processor
 def static_version():
     """Bust the browser cache when any of the versioned assets changes."""
     folder = os.path.join(app.root_path, "static")
-    stamps = [os.path.getmtime(os.path.join(folder, name)) for name in ("style.css", "ciu.css", "iris.js", "chat.js", "chat.css", "indexing.js", "landing.css", "index-demo.css", "index-demo.js")
+    stamps = [os.path.getmtime(os.path.join(folder, name)) for name in ("style.css", "iris.js", "chat.js", "chat.css", "indexing.js", "landing.css", "index-demo.css", "index-demo.js")
               if os.path.exists(os.path.join(folder, name))]
     return {"asset_version": int(max(stamps)) if stamps else 0, "chat_greeting": CHAT_MESSAGES["greeting"]}
 app.jinja_env.filters["highlight"] = lambda value, query: highlight(value, query)
@@ -171,9 +170,8 @@ class SiteLabels(dict):
 SITE_LABELS = SITE_LABELS_FIXED = SiteLabels({
     "books": "Books to Scrape", "quotes": "Quotes to Scrape", "python-docs": "Python docs", "mdn": "MDN Web Docs",
     "ir-book": "IR textbook (Stanford)", "wikipedia": "Wikipedia", "postgresql-docs": "PostgreSQL docs",
-    "scrapy-docs": "Scrapy docs", "flask-docs": "Flask docs", "ciu": "CIU website",
+    "scrapy-docs": "Scrapy docs", "flask-docs": "Flask docs",
 })
-CIU_SITES = ("ciu", "ciu.edu.tr")
 _SITE_NAME = re.compile(r"^[a-z0-9][a-z0-9.\-]*(:\d+)?$")
 
 
@@ -352,55 +350,6 @@ def home():
     return render_template("start.html", site=site, site_labels=SITE_LABELS)
 
 
-@lru_cache(maxsize=1)
-def _campus_catalog():
-    from ranker.ciu_search import CampusIndex
-
-    path = Path(app.root_path).parent / "ranker" / "ciu_catalog.json"
-    catalog = json.loads(path.read_text(encoding="utf-8"))
-    return catalog, CampusIndex(catalog["documents"], catalog["concepts"])
-
-
-def _campus_vector_scores(query_vector, document_vectors):
-    from ranker.ciu_search import pgvector_scores
-
-    try:
-        return _with_connection(lambda connection: pgvector_scores(connection, query_vector, document_vectors))
-    except SearchBackendUnavailable:
-        return None  # The same vectors are scored locally if the database or extension is unavailable.
-
-
-def _campus_search(query, index):
-    backend = _campus_vector_scores if app.config["CIU_USE_PGVECTOR"] else None
-    return index.search(query[:160], similarity_backend=backend)
-
-
-@app.get("/ciu")
-def ciu_search():
-    catalog, index = _campus_catalog()
-    query = request.args.get("q", "").strip()[:160]
-    filters = {"all": "All", "service": "Services", "date": "Dates", "guide": "Guides"}
-    kind = request.args.get("kind", "all")
-    if kind not in filters:
-        kind = "all"
-    result = _campus_search(query, index) if query else None
-    hits = [] if result is None else [
-        hit for hit in result.hits if kind == "all" or hit.document["kind"] == kind
-    ]
-    today = date.today().isoformat()
-    featured_services = [document for document in catalog["documents"] if document["kind"] == "service"]
-    featured_dates = sorted(
-        (document for document in catalog["documents"]
-         if document["kind"] == "date" and document["ends_on"] >= today),
-        key=lambda document: document["ends_on"],
-    )[:3]
-    return render_template(
-        "ciu.html", query=query, kind=kind, filters=filters, result=result, hits=hits,
-        featured_services=featured_services, featured_dates=featured_dates,
-        calendar_checked=catalog["calendar_checked"], today=today,
-    )
-
-
 _SUGGEST_CACHE = {}
 
 
@@ -431,24 +380,18 @@ def _web_suggestions(typed):
 
 @app.route("/suggest")
 def suggest_api():
-    """Suggest matching campus titles and titles from the general web index."""
+    """Suggest page titles from the indexed websites that match the typed letters."""
     from ranker.suggest import MAX_SUGGESTIONS
 
     typed = request.args.get("q", "").strip()[:80]
     if len(typed) < 2:
         return jsonify({"q": typed, "suggestions": []})
 
-    _, campus = _campus_catalog()
-    campus_titles = campus.suggest(typed, MAX_SUGGESTIONS)
     try:
         web_titles = _web_suggestions(typed)
     except SearchBackendUnavailable:
-        return jsonify({"q": typed, "suggestions": campus_titles}), 200 if campus_titles else 503
-
-    suggestions = {title.casefold(): title for title in campus_titles}
-    for title in web_titles:
-        suggestions.setdefault(title.casefold(), title)
-    return jsonify({"q": typed, "suggestions": list(suggestions.values())[:MAX_SUGGESTIONS]})
+        return jsonify({"q": typed, "suggestions": []}), 503
+    return jsonify({"q": typed, "suggestions": web_titles[:MAX_SUGGESTIONS]})
 
 
 @app.route("/history")
@@ -467,23 +410,6 @@ def how_it_works():
                            url_bonus=URL_BONUS)
 
 
-def _catalog_address_matches(address):
-    """Search the offline CIU links by URL, with each destination shown once."""
-    from ranker.search import address_of
-
-    catalog, _ = _campus_catalog()
-    matches = {}
-    for document in catalog["documents"]:
-        url = document["url"]
-        normalized = address_of(url)
-        if normalized and address in normalized:
-            matches.setdefault(normalized, {
-                "title": document["title"], "url": url, "exact": normalized == address,
-            })
-    ordered = sorted(matches.values(), key=lambda item: (not item["exact"], len(item["url"]), item["url"]))
-    return len(ordered), ordered[:PER_PAGE]
-
-
 @app.post("/index/lookup")
 def index_lookup():
     """Look up an address in the stored index for the interactive walkthrough."""
@@ -493,15 +419,14 @@ def index_lookup():
     url = data.get("url") if isinstance(data, dict) else None
     address = address_of(url.split("#", 1)[0]) if isinstance(url, str) and len(url) <= 2048 else None
     if not address:
-        return jsonify(error="Enter a valid web address, such as https://ciu.edu.tr."), 400
+        return jsonify(error="Enter a valid web address, such as https://example.com."), 400
 
     try:
         sites = visible_sites()
         total, pages = _with_connection(lambda connection: search_address(connection, address, per_page=PER_PAGE,
                                                                           sites=sites))
     except SearchBackendUnavailable:
-        total, results = _catalog_address_matches(address)
-        return jsonify(address=address, source="campus", total=total, results=results)
+        return jsonify(error="The index is not available right now. Try again in a minute."), 503
 
     results = [{"title": page["title"], "url": page["url"], "exact": page["score"] == 1.0} for page in pages]
     return jsonify(address=address, source="web", total=total, results=results)
@@ -540,21 +465,10 @@ def results():
     page = request.args.get("page", 1, type=int) or 1
     site = _site_param()
     search_error = False
-    campus_hits = []
-    campus_correction = None
-    calendar_checked = None
     if not query:                                 # nothing typed (e.g. "Search" next to a website): ask for words
         from flask import redirect, url_for
 
         return redirect(url_for("home", site=site or None))
-    if query and (not site or site in CIU_SITES):
-        catalog, index = _campus_catalog()
-        campus_result = _campus_search(query, index)
-        # A partial word overlap alone is useful in CIU Search, but too broad for Web search.
-        campus_hits = [hit for hit in campus_result.hits if hit.match != "keyword"]
-        campus_correction = campus_result.correction
-        calendar_checked = catalog["calendar_checked"]
-
     if query:
         try:
             payload = execute_search(query, page, site)
@@ -580,10 +494,8 @@ def results():
 
     payload.setdefault("site", site or None)
     response = render_template("results.html", **payload, search_error=search_error,
-                               campus_hits=campus_hits, campus_correction=campus_correction,
-                               calendar_checked=calendar_checked, today=date.today().isoformat(),
                                sites=SITE_LABELS, site_labels=SITE_LABELS)
-    return response, 503 if search_error and not campus_hits else 200
+    return response, 503 if search_error else 200
 
 
 @app.route("/search")
@@ -628,18 +540,9 @@ CHAT_MESSAGES = {
     "greeting": "Hello! I answer questions with sentences from the pages IRIS has crawled. Try "
                 "“What is an inverted index?” or “How do I install Flask?”.",
     "answer": "Here is what the crawled pages say:",
-    "campus": "These official CIU links should help:",
     "none": "I could not find an answer in the crawled pages. Try other words, or look at all the search results.",
     "offline": "The search database is not available right now, so I cannot read the crawled pages.",
 }
-
-
-def _campus_cards(question):
-    """Official CIU cards for a question: the same strong matches the results page shows, at most two."""
-    catalog, index = _campus_catalog()
-    hits = [hit for hit in _campus_search(question, index).hits if hit.match != "keyword"][:2]
-    fields = ("id", "kind", "title", "summary", "url", "source_url", "date_label", "period", "ends_on")
-    return [{key: hit.document.get(key) for key in fields} for hit in hits], catalog["calendar_checked"]
 
 
 def chat_reply(question):
@@ -648,13 +551,12 @@ def chat_reply(question):
 
     started = perf_counter()
     question = question.strip()[:300]
-    reply = {"question": question, "kind": "none", "sentences": [], "pages": [], "campus": [],
+    reply = {"question": question, "kind": "none", "sentences": [], "pages": [],
              "search_url": f"/results?q={quote_plus(question)}"}
     if is_greeting(question):
         reply.update(kind="greeting", message=CHAT_MESSAGES["greeting"], time_ms=0)
         return reply
 
-    reply["campus"], reply["calendar_checked"] = _campus_cards(question)
     provider = app.config.get("ANSWER_PROVIDER")
     try:
         if provider is not None:                                  # tests without a database
@@ -675,8 +577,6 @@ def chat_reply(question):
         reply["kind"] = "answer"
     elif found["kind"] == "offline":
         reply["kind"] = "offline"
-    elif reply["campus"]:
-        reply["kind"] = "campus"
     reply["message"] = CHAT_MESSAGES[reply["kind"]]
     reply["time_ms"] = int((perf_counter() - started) * 1000)
     return reply
@@ -756,15 +656,15 @@ def _start_job(url, max_pages):
 @app.route("/indexing")
 def indexing_page():
     """Index with IRIS: give a web address, IRIS crawls and indexes that website; watch the crawl queue live."""
-    from crawler.jobs import DEFAULT_PAGE_LIMIT, PAGE_LIMITS
+    from crawler.jobs import CRAWL_WORKERS
 
     try:
         state = _jobs_call(lambda module, cursor: module.status(cursor, _owner()))
         offline = False
     except SearchBackendUnavailable:
         state, offline = {"job": None, "sites": []}, True
-    return render_template("indexing.html", state=state, offline=offline, page_limits=PAGE_LIMITS,
-                           default_limit=DEFAULT_PAGE_LIMIT, error=request.args.get("error", "")[:300],
+    return render_template("indexing.html", state=state, offline=offline, workers=CRAWL_WORKERS,
+                           error=request.args.get("error", "")[:300],
                            site_labels=SITE_LABELS)
 
 

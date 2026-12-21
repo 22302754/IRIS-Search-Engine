@@ -4,14 +4,6 @@
     <span class="chat-avatar" aria-hidden="true"><img src="{{ url_for('static', filename='iris-logo.svg') }}" alt=""></span>
     <div class="chat-bubble">
       <p class="chat-message">{{ reply.message }}</p>
-      {% for card in reply.campus %}
-        <div class="chat-card">
-          <p class="chat-card-kind">{{ {"service": "Official service", "date": "Academic date", "guide": "Official guide"}.get(card.kind, "Official CIU") }}</p>
-          <p class="chat-card-title"><a href="{{ card.url }}">{{ card.title }}</a></p>
-          {% if card.date_label %}<p class="chat-card-date">{{ card.date_label }}</p>{% endif %}
-          {% if card.summary %}<p class="chat-card-text">{{ card.summary }}</p>{% endif %}
-        </div>
-      {% endfor %}
       {% if reply.sentences %}
         <ol class="chat-answer">
           {% for sentence in reply.sentences %}

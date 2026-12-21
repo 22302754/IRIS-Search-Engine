@@ -39,9 +39,6 @@
     if (!items || !items.length) { list.appendChild(el("li", "index-empty", emptyText)); return; }
     items.forEach(function (item) {
       var li = el("li");
-      var depth = el("span", "index-depth", "depth " + item.depth);
-      depth.title = "Link steps from the start address";
-      li.appendChild(depth);
       li.appendChild(el("span", "index-link", item.url));
       list.appendChild(li);
     });
@@ -117,9 +114,18 @@
     setText("url", job.url);
     setText("time", stoppedClock && job.active ? stoppedClock : clock(job.seconds));
     if (!job.active) { stoppedClock = null; }
-    var share = job.max_pages ? Math.min(100, Math.round(job.pages_saved / job.max_pages * 100)) : 0;
-    field("bar").style.width = (job.status === "done" ? 100 : share) + "%";
-    var message = job.pages_saved + " of up to " + job.max_pages + " pages saved";
+    var stage = { queued: 1, crawling: 1, indexing: 3, done: 5, stopped: 5 }[job.status] || 0;
+    if (stopped) { stage = 3; }
+    field("stages").setAttribute("data-stage", stage);
+    setText("stage1", (progress.downloaded || 0) + " downloaded");
+    setText("stage2", (progress.saved || 0) + " saved");
+    setText("stage3", progress.index ? progress.index.terms + " terms · " + progress.index.postings + " postings"
+                                     : (stage === 3 ? "building…" : "after the crawl"));
+    var ready = field("stage4");
+    ready.textContent = "";
+    if (stage === 5) { var go = el("a", null, "Search now"); go.href = "/search-engine"; ready.appendChild(go); }
+    else { ready.textContent = "–"; }
+    var message = job.pages_saved + " pages saved";
     if (stopped) { message += " · stopped; saving the pages found so far in the index…"; }
     else if (job.status === "indexing") { message += " · building the index…"; }
     if (!job.active && job.pages_saved === 0 && (job.status === "done" || job.status === "stopped")) {
@@ -177,9 +183,8 @@
     event.preventDefault();
     showError("");
     var url = form.querySelector("[name=url]").value.trim();
-    var pages = form.querySelector("[name=max_pages]").value;
     form.querySelector("button").disabled = true;
-    post("/indexing/start", { url: url, max_pages: pages })
+    post("/indexing/start", { url: url })
       .then(function () { form.reset(); return refresh(); })
       .catch(function (error) { showError(error.message); form.querySelector("button").disabled = false; });
   });

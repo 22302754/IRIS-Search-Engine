@@ -107,7 +107,7 @@ def crawl(job, workdir):
     from scrapy.settings import Settings
 
     from crawler.iris_spider import IrisSpider
-    from crawler.jobs import MAX_DEPTH
+    from crawler.jobs import CRAWL_WORKERS, MAX_DEPTH
     from crawler.queue_view import ObservedScheduler, QueueTracker
 
     tracker = QueueTracker()
@@ -119,10 +119,15 @@ def crawl(job, workdir):
         "IRIS_STATS_FILE": str(Path(workdir) / "crawl_stats.json"),
         "LOG_LEVEL": os.environ.get("IRIS_JOB_LOG_LEVEL", "INFO"),
         "TELNETCONSOLE_ENABLED": False,
-        # one website, one request at a time anyway (CONCURRENT_REQUESTS_PER_DOMAIN = 1); with 1 here the engine
-        # takes a link from the scheduler only when the previous download is done, so the links waiting stay in
-        # the scheduler's queue, where QueueTracker sees them (otherwise they would wait inside the downloader)
-        "CONCURRENT_REQUESTS": 1,
+        # a pool of CRAWL_WORKERS parallel downloads (supervisor: "thread pooling" to make indexing faster):
+        # the engine keeps up to 16 pages downloading at once and takes the next link from the queue as soon as
+        # one finishes; robots.txt is still obeyed. DNS look-ups run in a pool of threads of the same size.
+        "CONCURRENT_REQUESTS": CRAWL_WORKERS,
+        "CONCURRENT_REQUESTS_PER_DOMAIN": CRAWL_WORKERS,
+        "DOWNLOAD_DELAY": 0,
+        "RANDOMIZE_DOWNLOAD_DELAY": False,
+        "AUTOTHROTTLE_ENABLED": False,
+        "REACTOR_THREADPOOL_MAXSIZE": CRAWL_WORKERS,
     }, priority="cmdline")
     if os.environ.get("IRIS_JOB_DELAY"):                       # tests crawl a local site faster
         settings.set("DOWNLOAD_DELAY", float(os.environ["IRIS_JOB_DELAY"]), priority="cmdline")
@@ -131,7 +136,8 @@ def crawl(job, workdir):
     reporter = JobReporter(crawler, job["id"], tracker)
     crawler.signals.connect(reporter.spider_opened, signal=signals.spider_opened)
     crawler.signals.connect(reporter.spider_closed, signal=signals.spider_closed)
-    process.crawl(crawler, start_url=job["url"], max_pages=job["max_pages"], max_depth=MAX_DEPTH)
+    limit = job["max_pages"] or 10 ** 9                         # 0 = no limit: until the website ends or Stop
+    process.crawl(crawler, start_url=job["url"], max_pages=limit, max_depth=MAX_DEPTH)
     process.start()
     stats = crawler.stats.get_stats() if crawler.stats else {}
     return stats.get("finish_reason")
@@ -163,7 +169,10 @@ def run_job(job_id):
                 progress["finish_reason"] = reason
             ended = {} if current["finished_at"] else {"finished_at": _now()}   # a stop already set the time
             update_job(cursor, job_id, status=final, progress=progress, **ended)
-            finish_site(cursor, job["site"], job["url"], job["max_pages"], job.get("owner"))
+            # the weekly re-index refreshes this many pages: what the user collected before the site ended or Stop
+            cursor.execute("SELECT count(*) FROM pages WHERE site = %s", (job["site"],))
+            kept = job["max_pages"] or max(cursor.fetchone()[0], 1)
+            finish_site(cursor, job["site"], job["url"], kept, job.get("owner"))
         print(f"Job {job_id}: {final} ({reason}); index {result.get('mode')} in {result.get('seconds')} s.")
         return 0
     except Exception as exc:

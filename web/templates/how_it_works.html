@@ -33,7 +33,7 @@
 
         <form class="index-demo__form" data-index-form action="{{ url_for('index_lookup') }}" method="post">
           <label for="index-demo-url">Page URL</label>
-          <input id="index-demo-url" name="url" type="text" inputmode="url" placeholder="https://ciu.edu.tr"
+          <input id="index-demo-url" name="url" type="text" inputmode="url" placeholder="https://example.com"
                  maxlength="2048" required autocomplete="url" autocapitalize="none" spellcheck="false">
           <div class="index-demo__actions">
             <button class="index-demo__start" type="submit">Start</button>
@@ -78,8 +78,8 @@
         <span class="step-number">01</span>
         <h2>Crawl</h2>
         <p>The crawler starts from the address given on the <a href="{{ url_for('indexing_page') }}">Indexing</a> page
-          ({{ site_count }} website{{ "" if site_count == 1 else "s" }} so far), obeys robots.txt, sends one request per
-          second and keeps only the main text of each page, without menus or duplicates.</p>
+          ({{ site_count }} website{{ "" if site_count == 1 else "s" }} so far), obeys robots.txt, downloads 16 pages at the
+          same time and keeps only the main text of each page, without menus or duplicates.</p>
       </article>
       <article>
         <span class="step-number">02</span>

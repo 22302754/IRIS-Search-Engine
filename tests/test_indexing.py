@@ -50,10 +50,18 @@ def test_an_address_without_https_gets_it_and_loses_its_fragment():
     assert jobs.normalize_url("127.0.0.1:8000/docs#top", allow_private=True) == "https://127.0.0.1:8000/docs"
 
 
-def test_page_limits():
-    assert jobs.page_limit("100") == 100
-    assert jobs.page_limit("99999") == jobs.DEFAULT_PAGE_LIMIT
-    assert jobs.page_limit(None) == jobs.DEFAULT_PAGE_LIMIT
+def test_there_is_no_page_limit_any_more():
+    assert jobs.page_limit(None) == jobs.NO_LIMIT == 0          # supervisor: crawl until the end or Stop
+    assert jobs.page_limit("") == 0
+    assert jobs.page_limit("120") == 120                         # re-index keeps what was collected
+
+
+def test_the_indexing_page_has_no_page_limit_no_depth_and_explains_indexing(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    html = app.test_client().get("/indexing").get_data(as_text=True)
+    assert "Up to" not in html and 'name="max_pages"' not in html and "depth " not in html
+    assert "How indexing works" in html and "Build the inverted index" in html
+    assert f"{jobs.CRAWL_WORKERS} downloads at the same time" in html
 
 
 def test_the_crawl_stays_under_the_folder_of_the_start_address():
@@ -399,3 +407,13 @@ def test_each_browser_sees_and_searches_only_its_own_websites(database):
     assert me.post("/indexing/sites/theirs.example/delete", json={}).status_code == 409
     answer = me.post("/indexing/start", json={"url": "127.0.0.1:9/"})
     assert answer.status_code == 409 and "Someone else is indexing" in answer.get_json()["error"]
+
+
+def test_every_part_of_the_indexing_panel_explains_itself(monkeypatch):
+    """Supervisor: "What are these? Let me understand it." Each button, number and list says what it means."""
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    html = app.test_client().get("/indexing").get_data(as_text=True)
+    assert html.count('class="index-hint"') == 6
+    assert "<b>Stop indexing</b> ends the download" in html and "<b>Start indexing</b> sends IRIS" in html
+    assert 'class="index-q" title="Status:' in html
+    assert "Links found on the pages wait here" in html and "The newest first" in html

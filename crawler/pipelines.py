@@ -117,6 +117,7 @@ class PostgresPipeline:
 
     def __init__(self):
         self.conn = None
+        self.buffer = []
         self.pending = 0
         self.inserted = 0
         self.updated = 0
@@ -166,34 +167,48 @@ class PostgresPipeline:
                            f"VALUES ({', '.join(['%s'] * len(self.insert_cols))})")
         self.update_sql = (f"UPDATE pages SET {', '.join(c + ' = %s' for c in self.update_cols)} "
                            f"WHERE url = %s")
+        # a page that is already there (e.g. two addresses for one page) is left as it is, like before
+        self.insert_values_sql = (f"INSERT INTO pages ({', '.join(self.insert_cols)}) VALUES %s "
+                                  f"ON CONFLICT (url) DO NOTHING")
 
     def process_item(self, item, spider=None):
+        """Pages are written in batches of BATCH (one round trip each) instead of two queries per page:
+        with a database across the internet, those round trips were what limited the crawl speed."""
         if self.conn is None:
             return item
-        with self.conn.cursor() as cur:
-            if item.get("action") == "delete":
-                cur.execute("DELETE FROM pages WHERE url = %s", [item["url"]])
-                self.deleted += cur.rowcount
-                self.pending += 1
-                return item
-            cur.execute("SELECT 1 FROM pages WHERE url = %s", [item["url"]])
-            exists = cur.fetchone() is not None
-            if exists and item.get("action") == "update":
-                cur.execute(self.update_sql, [item.get(c) for c in self.update_cols] + [item["url"]])
-                self.updated += 1
-            elif not exists:
-                cur.execute(self.insert_sql, [item.get(c) for c in self.insert_cols])
-                self.inserted += 1
-        self.pending += 1
-        if self.pending >= self.BATCH:
-            self.conn.commit()
-            self.pending = 0
+        self.buffer.append(dict(item))
+        if len(self.buffer) >= self.BATCH:
+            self.flush()
         return item
+
+    def flush(self):
+        if self.conn is None or not self.buffer:
+            return
+        from psycopg2.extras import execute_batch, execute_values
+
+        items, self.buffer = self.buffer, []
+        deletes = [i["url"] for i in items if i.get("action") == "delete"]
+        updates = [i for i in items if i.get("action") == "update"]
+        inserts = [i for i in items if i.get("action") not in ("delete", "update")]
+        with self.conn.cursor() as cur:
+            if deletes:
+                cur.execute("DELETE FROM pages WHERE url = ANY(%s)", [deletes])
+                self.deleted += cur.rowcount
+            if updates:
+                execute_batch(cur, self.update_sql,
+                              [[i.get(c) for c in self.update_cols] + [i["url"]] for i in updates], page_size=100)
+                self.updated += len(updates)
+            if inserts:
+                execute_values(cur, self.insert_values_sql,
+                               [[i.get(c) for c in self.insert_cols] for i in inserts], page_size=100)
+                self.inserted += cur.rowcount if cur.rowcount >= 0 else len(inserts)
+        self.conn.commit()
 
     def close_spider(self, spider=None):
         spider = spider or self.crawler.spider
         if self.conn is None:
             return
+        self.flush()
         self.conn.commit()
         self.conn.close()
         spider.logger.info("PostgreSQL: %d new rows inserted, %d changed rows updated, %d old rows removed.",

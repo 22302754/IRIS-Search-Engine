@@ -26,8 +26,9 @@
       <div>
         <p class="eyebrow">INDEX WITH IRIS</p>
         <h1 class="history-heading">Index a website</h1>
-        <p class="sort-note">Type the address of a website. IRIS crawls it (robots.txt obeyed, one page per second),
-          builds the index, and then you can search it.</p>
+        <p class="sort-note">Type the address of a website and press Start indexing. IRIS crawls it with
+          {{ workers }} downloads at the same time (robots.txt obeyed) until the website ends or you press Stop,
+          then builds the index, and you can search it. <a href="#how-indexing-works">How indexing works</a></p>
       </div>
     </section>
 
@@ -40,10 +41,6 @@
         <label class="visually-hidden" for="index-url">Website address</label>
         <input id="index-url" type="text" name="url" inputmode="url" autocomplete="off" required maxlength="500"
                placeholder="https://example.com" {% if job and job.active %}disabled{% endif %}>
-        <label class="visually-hidden" for="index-pages">Pages</label>
-        <select id="index-pages" name="max_pages" {% if job and job.active %}disabled{% endif %}>
-          {% for limit in page_limits %}<option value="{{ limit }}" {% if limit == default_limit %}selected{% endif %}>Up to {{ limit }} pages</option>{% endfor %}
-        </select>
         <button type="submit" class="index-start" {% if job and job.active %}disabled{% endif %}>Start indexing</button>
       </form>
       <form action="{{ url_for('indexing_stop') }}" method="post" data-stop-form>
@@ -61,12 +58,15 @@
         </div>
         <span class="index-time" data-field="time">{% if job %}{{ job.seconds // 60 }}:{{ '%02d' % (job.seconds % 60) }}{% endif %}</span>
       </div>
-      <div class="index-bar" role="progressbar" aria-label="Pages saved" aria-valuemin="0"
-           aria-valuemax="{{ job.max_pages if job else 0 }}" aria-valuenow="{{ job.pages_saved if job else 0 }}">
-        <span data-field="bar" style="width: {{ ((job.pages_saved / job.max_pages * 100) if job and job.max_pages else 0) | round | int }}%"></span>
-      </div>
+      {% set stage = {"queued": 1, "crawling": 1, "indexing": 3, "done": 5, "stopped": 5}.get(job.status, 0) if job else 0 %}
+      <ol class="index-stages" data-field="stages" data-stage="{{ stage }}">
+        <li data-step="1"><b>1. Crawl</b><span>download pages, {{ workers }} at a time, and follow their links</span><em data-field="stage1">{{ progress.get("downloaded", 0) }} downloaded</em></li>
+        <li data-step="2"><b>2. Clean &amp; save</b><span>keep the main text, drop menus and duplicates</span><em data-field="stage2">{{ progress.get("saved", 0) }} saved</em></li>
+        <li data-step="3"><b>3. Build the index</b><span>words → terms, postings (TF) and DF, page lengths</span><em data-field="stage3">{% if progress.get("index") %}{{ progress.index.terms }} terms · {{ progress.index.postings }} postings{% else %}after the crawl{% endif %}</em></li>
+        <li data-step="4"><b>4. Ready to search</b><span>the new pages are found by the search</span><em data-field="stage4">{% if stage == 5 %}<a href="{{ url_for('home') }}">Search now</a>{% else %}–{% endif %}</em></li>
+      </ol>
       <p class="index-message" data-field="message">
-        {% if job %}{{ job.pages_saved }} of up to {{ job.max_pages }} pages saved{% if job.error %} · {{ job.error }}{% endif %}{% endif %}
+        {% if job %}{{ job.pages_saved }} pages saved{% if job.error %} · {{ job.error }}{% endif %}{% endif %}
       </p>
 
       <dl class="index-numbers">
@@ -86,7 +86,7 @@
             A link that is already in the queue or was already visited is not added again.</p>
           <ol class="index-links" data-field="queue">
             {% for item in queue.get("next", []) %}
-              <li><span class="index-depth" title="Link steps from the start address">depth {{ item.depth }}</span><span class="index-link">{{ item.url }}</span></li>
+              <li><span class="index-link">{{ item.url }}</span></li>
             {% else %}
               <li class="index-empty">The queue is empty.</li>
             {% endfor %}
@@ -99,7 +99,7 @@
           <p class="index-help">The newest first. Each one is downloaded, its text is saved, and its links go to the queue.</p>
           <ul class="index-links" data-field="recent">
             {% for item in queue.get("recent", []) %}
-              <li><span class="index-depth">depth {{ item.depth }}</span><span class="index-link">{{ item.url }}</span></li>
+              <li><span class="index-link">{{ item.url }}</span></li>
             {% else %}
               <li class="index-empty">Nothing yet.</li>
             {% endfor %}
@@ -135,12 +135,39 @@
         </tbody>
       </table>
     </section>
+
+    <section class="index-how" id="how-indexing-works">
+      <h2>How indexing works</h2>
+      <p class="index-how-lead">Indexing turns a website into something that can be searched in milliseconds.
+        It starts when you press <b>Start indexing</b> and has two phases: first the <b>crawl</b> collects the pages,
+        then, when the crawl ends (the website has no new links, or you press <b>Stop indexing</b>), the
+        <b>index</b> is built from the pages saved. Only then can the new pages be searched.</p>
+      <ol class="index-how-steps">
+        <li><b>Crawl queue.</b> The start address is the first link in the queue. A pool of {{ workers }} parallel
+          workers takes links from the front of the queue (closest to the start address first, then in the order they
+          were found) and downloads them at the same time. robots.txt is read first and obeyed. Links already seen are
+          not added again; links to other websites are ignored.</li>
+        <li><b>Clean &amp; save.</b> From each page IRIS keeps the title, the main text (menus, footers and scripts
+          removed), the words in bold, italic, underline or sub-headings, and one picture. A page whose text is the same
+          as one already saved is skipped. Each page becomes one row of the <code>pages</code> table.</li>
+        <li><b>Pre-process.</b> The text is cut into words, lower-cased, small words such as <i>the</i> and <i>is</i>
+          are removed, and every word is reduced to its stem: <i>crawling</i>, <i>crawled</i> → <i>crawl</i>.</li>
+        <li><b>Build the inverted index.</b> For every term IRIS stores the pages that contain it and how often
+          (<code>postings</code>: term → page, TF), how many pages contain it (<code>terms</code>: DF), and the length
+          of every page vector (<code>page_norms</code>). Like the index at the back of a book, it points from a word
+          straight to its pages, so a search never has to read the pages themselves. Only new or changed pages are
+          processed; IDF and page lengths are then updated for the whole collection.</li>
+        <li><b>Search.</b> A query is pre-processed the same way, its terms are looked up in the index, and pages are
+          ranked by TF-IDF cosine similarity plus the title, formatting and address bonuses
+          (<a href="{{ url_for('how_it_works') }}">How results are sorted</a>).</li>
+      </ol>
+    </section>
   </main>
 
   <footer class="site-footer results-footer">
     <span>IRIS / INDEXING</span>
     {% include "_nav.html" %}
-    <span>ONE PAGE PER SECOND</span>
+    <span>{{ workers }} DOWNLOADS AT A TIME</span>
   </footer>
   <script type="application/json" id="indexing-state">{{ state | tojson }}</script>
   <script src="{{ url_for('static', filename='iris.js', v=asset_version) }}"></script>

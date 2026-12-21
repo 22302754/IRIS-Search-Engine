@@ -84,9 +84,8 @@
   }
 
   function resultMessage(data, shown) {
-    const campus = data.source === "campus";
-    const source = campus ? "the local CIU catalog" : "the IRIS web index";
-    if (!data.total) return campus ? "No local CIU catalog matches for this address." : "No matches in the IRIS web index.";
+    const source = "the IRIS web index";
+    if (!data.total) return "No matches in the IRIS web index.";
     if (!shown) return "The lookup found matches, but no result links could be displayed.";
     if (shown < data.total) return `Showing ${shown} of ${data.total.toLocaleString()} matches from ${source}.`;
     return `Found ${shown} ${shown === 1 ? "match" : "matches"} in ${source}.`;
@@ -142,15 +141,13 @@
         return;
       }
       if (!response.ok || !data || typeof data.address !== "string" ||
-          !["web", "campus"].includes(data.source) || !Number.isInteger(data.total) ||
+          data.source !== "web" || !Number.isInteger(data.total) ||
           data.total < 0 || !Array.isArray(data.results)) {
         throw new Error("Index lookup failed");
       }
 
       setStep("url", "done", `Address checked: ${data.address}`);
-      setStep("lookup", "done", data.source === "campus"
-        ? "The web index is unavailable. Checked the local CIU catalog."
-        : "Checked the stored IRIS web index.");
+      setStep("lookup", "done", "Checked the stored IRIS web index.");
       run.step = "results";
       setStep("results", "running", "Preparing result links.");
       status.textContent = "Index lookup complete. Preparing results…";

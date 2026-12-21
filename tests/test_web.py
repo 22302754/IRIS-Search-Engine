@@ -84,20 +84,10 @@ def test_index_lookup_uses_address_search(monkeypatch):
     }
 
 
-def test_index_lookup_offline_reports_only_catalog_matches(monkeypatch):
+def test_index_lookup_offline_has_no_university_fallback(monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    client = app.test_client()
-    calendar = client.post("/index/lookup", json={"url": "https://ciu.edu.tr/en/study/academic-calendar"})
-    missing = client.post("/index/lookup", json={"url": "https://example.org/"})
-
-    assert calendar.status_code == missing.status_code == 200
-    assert calendar.get_json() == {
-        "address": "ciu.edu.tr/en/study/academic-calendar",
-        "source": "campus",
-        "total": 1,
-        "results": [{"title": "Academic Calendar", "url": "https://ciu.edu.tr/en/study/academic-calendar", "exact": True}],
-    }
-    assert missing.get_json() == {"address": "example.org", "source": "campus", "total": 0, "results": []}
+    answer = app.test_client().post("/index/lookup", json={"url": "https://example.org/"})
+    assert answer.status_code == 503 and "not available" in answer.get_json()["error"]
 
 
 def test_search_page_loads():
@@ -157,37 +147,11 @@ def test_results_show_real_result_fields(search_results):
     assert 'aria-label="Official CIU results"' not in html
 
 
-@pytest.mark.parametrize("query", ["sis", "%20SiS%20", "CIU+++SIS", "student+information+system", "sis+login"])
-def test_sis_card_shows_above_ranked_results(query, search_results):
-    response = get_page(f"/results?q={query}")
-    assert response.status_code == 200
-    html = response.get_data(as_text=True)
-    campus_start = html.index('aria-label="Official CIU results"')
-    organic_start = html.index('aria-label="Search results"')
-
-    assert "25 results" in html
-    assert campus_start < organic_start
-    assert 'data-result-id="sis"' in html[campus_start:organic_start]
-    assert 'href="https://sis.ciu.edu.tr/"' in html[campus_start:organic_start]
-    assert html.count('class="result"') == 10
-    assert html.index('href="https://example.com/page-1"') < html.index('href="https://example.com/page-2"')
-
-
-@pytest.mark.parametrize("query", ["thesis", "course", "sis&site=wikipedia"])
-def test_ciu_cards_stay_with_strong_campus_searches(query, search_results):
+@pytest.mark.parametrize("query", ["sis", "thesis", "registration dates"])
+def test_no_university_cards_anywhere(query, search_results):     # supervisor: IRIS starts empty
     response = get_page(f"/results?q={query}")
     assert response.status_code == 200
     assert b'aria-label="Official CIU results"' not in response.data
-
-
-def test_sis_card_is_linked_when_search_index_is_unavailable(monkeypatch):
-    monkeypatch.delenv("DATABASE_URL", raising=False)
-    response = get_page("/results?q=sis")
-
-    assert response.status_code == 200
-    assert b'The general web index is offline' in response.data
-    assert b'aria-label="Official CIU results"' in response.data
-    assert b'href="https://sis.ciu.edu.tr/"' in response.data
 
 
 def test_ciu_alias_keeps_the_json_search_contract(search_results):

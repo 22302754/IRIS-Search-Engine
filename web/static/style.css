@@ -731,3 +731,24 @@ ol.index-links li.index-empty::before { content: none; }
 .home-site a { color: var(--teal); }
 
 .home-footer .site-links a.home-back { color: var(--teal); font-weight: 650; }
+
+/* Indexing stages and explanation */
+.index-stages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 18px 0 0; padding: 0; list-style: none; }
+.index-stages li { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 12px 14px 12px 14px; border: 1px solid var(--line); border-top: 4px solid var(--line); background: #fff; font-size: 12.5px; }
+.index-stages li b { color: var(--navy); font-size: 14px; }
+.index-stages li span { color: var(--muted); line-height: 1.4; }
+.index-stages li em { margin-top: 4px; color: var(--navy); font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; }
+.index-stages li em a { color: var(--teal); }
+/* done steps: green top; the running step: teal and pulsing */
+.index-stages[data-stage="1"] li:nth-child(-n+2),
+.index-stages[data-stage="3"] li:nth-child(3) { border-top-color: var(--teal); animation: index-pulse 1.6s ease-in-out infinite; }
+.index-stages[data-stage="3"] li:nth-child(-n+2),
+.index-stages[data-stage="5"] li { border-top-color: #2f8a4c; }
+.index-how { margin: 34px 0 0; padding: 18px 22px; border: 1px solid var(--line); background: var(--surface); font-size: 14px; line-height: 1.6; }
+.index-how h2 { margin: 0; color: var(--navy); font-size: 17px; }
+.index-how-lead { margin: 8px 0 0; }
+.index-how-steps { margin: 12px 0 0; padding-left: 22px; }
+.index-how-steps li { margin: 8px 0 0; }
+.index-how-steps b { color: var(--navy); }
+.index-how code { padding: 1px 5px; border-radius: 4px; background: var(--teal-pale); font-size: 12.5px; }
+@media (max-width: 860px) { .index-stages { grid-template-columns: repeat(2, 1fr); } }

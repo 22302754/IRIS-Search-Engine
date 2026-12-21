@@ -11,7 +11,6 @@
   var STORE = "iris-chat";
   var OPEN = "iris-chat-open";
   var MAX_TURNS = 20;
-  var KIND_LABELS = { service: "Official service", date: "Academic date", guide: "Official guide" };
 
   function el(tag, className, text) {
     var node = document.createElement(tag);
@@ -67,23 +66,11 @@
       return { li: li, bubble: bubble };
     }
 
-    function card(data) {
-      var box = el("div", "chat-card");
-      box.appendChild(el("p", "chat-card-kind", KIND_LABELS[data.kind] || "Official CIU"));
-      var title = el("p", "chat-card-title");
-      title.appendChild(link(data.url, data.title));
-      box.appendChild(title);
-      if (data.date_label) { box.appendChild(el("p", "chat-card-date", data.date_label)); }
-      if (data.summary) { box.appendChild(el("p", "chat-card-text", data.summary)); }
-      return box;
-    }
-
     function fill(turn, reply) {
       var bubble = turn.bubble;
       bubble.textContent = "";
       turn.li.setAttribute("data-kind", reply.kind);
       bubble.appendChild(el("p", "chat-message", reply.message));
-      (reply.campus || []).forEach(function (data) { bubble.appendChild(card(data)); });
       if (reply.sentences && reply.sentences.length) {
         var ol = el("ol", "chat-answer");
         reply.sentences.forEach(function (sentence) {

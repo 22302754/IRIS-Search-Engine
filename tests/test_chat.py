@@ -178,23 +178,13 @@ def test_sentence_text_is_escaped(monkeypatch):
     assert "<script>" not in reply["sentences"][0]["html"]
 
 
-def test_a_campus_question_shows_the_sis_card_even_offline(monkeypatch):
-    monkeypatch.delenv("DATABASE_URL", raising=False)
-    reply = app.test_client().get("/chat/ask?q=sis").get_json()
-    assert reply["kind"] == "offline"
-    assert [card["id"] for card in reply["campus"]][:1] == ["sis"]
-    html = app.test_client().get("/chat?q=sis").get_data(as_text=True)
-    assert 'href="https://sis.ciu.edu.tr/"' in html
-
-
-def test_campus_card_without_sentences_uses_the_campus_message(monkeypatch):
+def test_no_university_cards_in_the_assistant(monkeypatch):
     monkeypatch.setitem(app.config, "ANSWER_PROVIDER", lambda q: {"kind": "none", "sentences": [], "pages": []})
     reply = app.test_client().get("/chat/ask?q=sis").get_json()
-    assert reply["kind"] == "campus"
-    assert reply["message"] == "These official CIU links should help:"
+    assert reply["kind"] == "none" and "campus" not in reply
 
 
-@pytest.mark.parametrize("url", ["/", "/search-engine", "/results?q=sis", "/history", "/database", "/ciu"])
+@pytest.mark.parametrize("url", ["/", "/search-engine", "/results?q=sis", "/history", "/database"])
 def test_every_page_has_the_floating_assistant(url, monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     html = app.test_client().get(url).get_data(as_text=True)

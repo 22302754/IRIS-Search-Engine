@@ -41,6 +41,8 @@ class JobReporter:
         self.connection = None
         self.loop = None
         self.stopping = False
+        self.writer = None              # one background thread for the progress writes
+        self.pending = None
 
     def progress(self, spider):
         stats = self.crawler.stats.get_stats() if self.crawler.stats else {}
@@ -58,20 +60,49 @@ class JobReporter:
             "collection": spider.collection_size(site),
         }
 
-    def report(self, spider, **extra):
+    def _write(self, progress, extra):
+        """Runs on the background thread: save the progress, return the row's stop_requested flag."""
         from crawler.jobs import update_job
 
+        if self.connection is None or self.connection.closed:
+            self.connection = _connect()
+        with self.connection.cursor() as cursor:
+            return update_job(cursor, self.job_id, pages_saved=progress["saved"], progress=progress, **extra)
+
+    def report(self, spider, wait=False, **extra):
+        """Every PROGRESS_SECONDS. The progress is collected here, on the crawler's event loop, and written by a
+        one-thread pool, so the parallel downloads never wait for the cloud database."""
+        if self.pending is not None and not self.pending.done():
+            if not wait:
+                return                    # the previous write is still on its way: skip this tick
+            self.pending.result()
         progress = self.progress(spider)
+        if wait:                          # the last write, when the spider closes
+            self._finish(spider, self._safe_write(spider, progress, extra))
+            return
+        if self.writer is None:
+            from concurrent.futures import ThreadPoolExecutor
+
+            self.writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="iris-progress")
+        self.pending = self.writer.submit(self._safe_write, spider, progress, extra)
+
+        def done(future):
+            from twisted.internet import reactor
+
+            reactor.callFromThread(self._finish, spider, future.result())
+        self.pending.add_done_callback(done)
+
+    def _safe_write(self, spider, progress, extra):
         try:
-            if self.connection is None or self.connection.closed:
-                self.connection = _connect()
-            with self.connection.cursor() as cursor:
-                stop = update_job(cursor, self.job_id, pages_saved=progress["saved"], progress=progress, **extra)
-        except Exception as exc:             # a lost connection must not end the crawl
+            return self._write(progress, extra)
+        except Exception as exc:          # a lost connection must not end the crawl
             spider.logger.warning("Could not save the job progress: %s", exc)
             self.connection = None
-            return
-        if stop and not self.stopping:
+            return False
+
+    def _finish(self, spider, stop):
+        """Back on the event loop: close the crawl if Stop indexing was pressed."""
+        if stop and not self.stopping and self.crawler.engine is not None:
             self.stopping = True
             spider.logger.info("Stop indexing was pressed: closing the crawl.")
             try:                         # "fast": drop the downloads in progress instead of waiting for them
@@ -82,14 +113,17 @@ class JobReporter:
     def spider_opened(self, spider):
         from twisted.internet import task
 
-        self.report(spider, status="crawling", started_at=_now())
+        self.report(spider, wait=True, status="crawling", started_at=_now())
         self.loop = task.LoopingCall(self.report, spider)
         self.loop.start(PROGRESS_SECONDS, now=False)
 
     def spider_closed(self, spider, reason):
         if self.loop is not None and self.loop.running:
             self.loop.stop()
-        self.report(spider)
+        self.stopping = True
+        self.report(spider, wait=True)
+        if self.writer is not None:
+            self.writer.shutdown(wait=True)
         if self.connection is not None:
             self.connection.close()
 
@@ -145,7 +179,7 @@ def crawl(job, workdir):
 
 def run_job(job_id):
     from crawler.jobs import finish_site, get_job, update_job
-    from indexer.build import build_index
+    from indexer.build import build_index, vacuum_index
 
     with closing(_connect()) as connection, connection.cursor() as cursor:
         job = get_job(cursor, job_id)
@@ -153,14 +187,19 @@ def run_job(job_id):
         print(f"Job {job_id} is not waiting to run.", file=sys.stderr)
         return 1
 
+    connection = None
     try:
         with tempfile.TemporaryDirectory(prefix=f"iris-job-{job_id}-") as workdir:
             reason = crawl(job, workdir)
-        with closing(_connect()) as connection, connection.cursor() as cursor:
+        # after the crawl everything uses ONE connection: on Render every new connection to the cloud database
+        # costs about half a second, and these steps are what "Stop indexing" waits for
+        connection = _connect()
+        with connection.cursor() as cursor:
             update_job(cursor, job_id, status="indexing")
-        result = build_index()
+        result = build_index(connection=connection, vacuum=False)
         final = "stopped" if reason == "stopped" else "done"
-        with closing(_connect()) as connection, connection.cursor() as cursor:
+        connection.autocommit = True
+        with connection.cursor() as cursor:
             current = get_job(cursor, job_id)
             progress = dict(current["progress"] or {})
             progress["index"] = {key: result.get(key) for key in ("mode", "changed_pages", "documents", "terms",
@@ -174,15 +213,22 @@ def run_job(job_id):
             kept = job["max_pages"] or max(cursor.fetchone()[0], 1)
             finish_site(cursor, job["site"], job["url"], kept, job.get("owner"))
         print(f"Job {job_id}: {final} ({reason}); index {result.get('mode')} in {result.get('seconds')} s.")
+        try:                       # after "Done"/"Stopped" is shown: fresh planner statistics for fast searches
+            vacuum_index(connection=connection)
+        except Exception:
+            traceback.print_exc()
         return 0
     except Exception as exc:
         traceback.print_exc()
         try:
-            with closing(_connect()) as connection, connection.cursor() as cursor:
+            with closing(_connect()) as failed, failed.cursor() as cursor:
                 update_job(cursor, job_id, status="failed", finished_at=_now(), error=str(exc)[:500])
         except Exception:
             traceback.print_exc()
         return 1
+    finally:
+        if connection is not None:
+            connection.close()
 
 
 def main(argv=None):

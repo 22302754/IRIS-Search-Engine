@@ -101,7 +101,22 @@ def _prepare_index(documents):
     return term_frequencies, document_frequencies, norms
 
 
+_SCHEMA_READY_SQL = """
+SELECT to_regclass('pages') IS NOT NULL AND to_regclass('index_state') IS NOT NULL
+   AND to_regclass('page_norms') IS NOT NULL
+   AND to_regclass('postings_term_cover_emph_idx') IS NOT NULL AND to_regclass('postings_page_id_idx') IS NOT NULL
+   AND to_regclass('postings_term_covering_idx') IS NULL AND to_regclass('postings_term_id_idx') IS NULL
+   AND (SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema()
+        AND ((table_name = 'pages' AND column_name = 'emphasis') OR (table_name = 'postings' AND column_name = 'emph'))) = 2
+"""
+
+
 def _ensure_schema(cursor):
+    # One round trip when everything already exists (every run after the first): on Render each statement to the
+    # database costs a network round trip, and the dozen checks below made "Stop indexing" wait about 2 s longer.
+    cursor.execute(_SCHEMA_READY_SQL)
+    if cursor.fetchone()[0]:
+        return
     # December 2026: pages.emphasis (filled by the crawler) and postings.emph (filled here) for the formatting bonus.
     # ALTER needs a short exclusive lock, so it runs only when a column is really missing.
     cursor.execute("SELECT to_regclass('pages') IS NOT NULL")
@@ -171,15 +186,17 @@ def _connect(database_url):
     return psycopg2.connect(database_url, **_CONNECT_OPTIONS)
 
 
-def _fetch_pages(database_url, *, updated_after=None, updated_before=None, batch_size=50, log=print):
-    """Read pages in small batches over short connections, reconnecting when one is dropped.
+def _fetch_pages(database_url, *, updated_after=None, updated_before=None, batch_size=200, log=print,
+                 connection=None):
+    """Read pages in batches, reconnecting when the connection is dropped.
 
     Reading 4,000+ pages of text inside the long write transaction failed when the connection was cut;
-    a dropped read connection now costs only one retried batch."""
+    a dropped read connection now costs only one retried batch. A given connection (autocommit) is used first
+    and left open."""
     import psycopg2
 
     documents, last_id, attempt = [], 0, 0
-    connection = None
+    shared = connection
     while True:
         try:
             if connection is None or connection.closed:
@@ -191,7 +208,7 @@ def _fetch_pages(database_url, *, updated_after=None, updated_before=None, batch
             attempt = 0
         except psycopg2.OperationalError as exc:
             attempt += 1
-            if connection is not None:
+            if connection is not None and connection is not shared:
                 connection.close()
             connection = None
             if attempt >= _READ_ATTEMPTS:
@@ -200,7 +217,7 @@ def _fetch_pages(database_url, *, updated_after=None, updated_before=None, batch
             time.sleep(2 * attempt)
             continue
         if not rows:
-            if connection is not None:
+            if connection is not None and connection is not shared:
                 connection.close()
             return documents
         documents.extend(rows)
@@ -227,40 +244,24 @@ def _copy_rows(cursor, table, columns, rows, chunk=200_000):
 
 
 def _insert_postings(cursor, term_frequencies, term_ids, emphasis=None):
-    """Write posting rows in bounded batches."""
-    posting_rows = _posting_rows(term_frequencies, term_ids, emphasis or {})
-    batch = []
-    for posting in posting_rows:
-        batch.append(posting)
-        if len(batch) == _BATCH_SIZE:
-            execute_values(
-                cursor,
-                "INSERT INTO postings (term_id, page_id, tf, emph) VALUES %s",
-                batch,
-                page_size=_BATCH_SIZE,
-            )
-            batch.clear()
-    if batch:
-        execute_values(
-            cursor,
-            "INSERT INTO postings (term_id, page_id, tf, emph) VALUES %s",
-            batch,
-            page_size=_BATCH_SIZE,
-        )
+    """Write posting rows with one COPY stream. The earlier INSERT batches of 1,000 rows cost one round trip
+    each: 40,000 postings for 100 new pages were 40 round trips, about 6 s from Render to the cloud database,
+    and that was most of what "Stop indexing" waited for."""
+    return _copy_rows(cursor, "postings", ["term_id", "page_id", "tf", "emph"],
+                      _posting_rows(term_frequencies, term_ids, emphasis or {}))
 
 
 def _remove_orphaned_index_rows(cursor):
-    """Remove references left behind by a page deleted outside the FK path."""
+    """Remove references left behind by a page deleted outside the FK path (one round trip)."""
     cursor.execute(
-        "DELETE FROM page_norms AS n WHERE NOT EXISTS "
-        "(SELECT 1 FROM pages AS p WHERE p.id = n.page_id)"
+        "WITH norms AS (DELETE FROM page_norms AS n WHERE NOT EXISTS "
+        "(SELECT 1 FROM pages AS p WHERE p.id = n.page_id) RETURNING 1), "
+        "posts AS (DELETE FROM postings AS posting WHERE NOT EXISTS "
+        "(SELECT 1 FROM pages AS p WHERE p.id = posting.page_id) RETURNING 1) "
+        "SELECT (SELECT COUNT(*) FROM norms), (SELECT COUNT(*) FROM posts)"
     )
-    removed_norms = cursor.rowcount
-    cursor.execute(
-        "DELETE FROM postings AS posting WHERE NOT EXISTS "
-        "(SELECT 1 FROM pages AS p WHERE p.id = posting.page_id)"
-    )
-    return removed_norms, cursor.rowcount
+    removed_norms, removed_postings = cursor.fetchone()
+    return removed_norms, removed_postings
 
 
 def _replace_changed_pages(cursor, documents):
@@ -289,13 +290,11 @@ def _replace_changed_pages(cursor, documents):
 
 
 def _refresh_document_frequencies_and_norms(cursor):
-    """Refresh global TF-IDF values after an incremental posting change."""
-    cursor.execute(
-        "DELETE FROM terms AS t WHERE NOT EXISTS "
-        "(SELECT 1 FROM postings AS p WHERE p.term_id = t.id)"
-    )
+    """Refresh global TF-IDF values after an incremental posting change (sent as one round trip)."""
     cursor.execute(
         """
+        DELETE FROM terms AS t WHERE NOT EXISTS
+            (SELECT 1 FROM postings AS p WHERE p.term_id = t.id);
         UPDATE terms AS t
         SET doc_freq = counts.doc_freq
         FROM (
@@ -303,27 +302,19 @@ def _refresh_document_frequencies_and_norms(cursor):
             FROM postings
             GROUP BY term_id
         ) AS counts
-        WHERE t.id = counts.term_id
+        WHERE t.id = counts.term_id;
+        TRUNCATE TABLE page_norms;
+        INSERT INTO page_norms (page_id, norm)
+        SELECT p.id,
+               COALESCE(SQRT(SUM(POWER(
+                   posting.tf * LN((SELECT COUNT(*) FROM pages)::DOUBLE PRECISION / term.doc_freq), 2
+               ))), 0)
+        FROM pages AS p
+        LEFT JOIN postings AS posting ON posting.page_id = p.id
+        LEFT JOIN terms AS term ON term.id = posting.term_id
+        GROUP BY p.id;
         """
     )
-    cursor.execute("SELECT COUNT(*) FROM pages")
-    document_count = cursor.fetchone()[0]
-    cursor.execute("TRUNCATE TABLE page_norms")
-    if document_count:
-        cursor.execute(
-            """
-            INSERT INTO page_norms (page_id, norm)
-            SELECT p.id,
-                   COALESCE(SQRT(SUM(POWER(
-                       posting.tf * LN(%s::DOUBLE PRECISION / term.doc_freq), 2
-                   ))), 0)
-            FROM pages AS p
-            LEFT JOIN postings AS posting ON posting.page_id = p.id
-            LEFT JOIN terms AS term ON term.id = posting.term_id
-            GROUP BY p.id
-            """,
-            (document_count,),
-        )
 
 
 def _get_last_indexed_at(cursor):
@@ -345,46 +336,55 @@ def _record_build(cursor, completed_at):
 
 
 def _index_statistics(cursor):
-    cursor.execute("SELECT COUNT(*) FROM pages")
-    document_count = cursor.fetchone()[0]
-    cursor.execute("SELECT COUNT(*) FROM terms")
-    term_count = cursor.fetchone()[0]
-    cursor.execute("SELECT COUNT(*) FROM postings")
-    posting_count = cursor.fetchone()[0]
+    cursor.execute("SELECT (SELECT COUNT(*) FROM pages), (SELECT COUNT(*) FROM terms), (SELECT COUNT(*) FROM postings)")
+    document_count, term_count, posting_count = cursor.fetchone()
     return {"documents": document_count, "terms": term_count, "postings": posting_count}
 
 
-def build_index(database_url=None, *, force_full=False):
+def build_index(database_url=None, *, force_full=False, connection=None, vacuum=True):
     """Build once, then update only pages changed since the last build.
 
     A checkpoint is stored in ``index_state`` only after the transaction
     completes. Document frequencies and every page norm are refreshed whenever
     changed or deleted pages alter the global TF-IDF collection statistics.
+
+    Everything runs over one connection (``connection`` if given, left open): every new connection to the cloud
+    database costs about half a second. ``vacuum=False`` leaves the statistics refresh to ``vacuum_index`` so an
+    indexing job can show "Done"/"Stopped" first.
     """
     load_dotenv()
     database_url = database_url or os.environ.get("DATABASE_URL")
-    if not database_url:
+    if not database_url and connection is None:
         raise RuntimeError("DATABASE_URL is not configured")
 
     started = time.time()
-    # 1. short transaction: tables exist, when did this build start, when did the last one finish
-    with closing(_connect(database_url)) as connection:
+    own = connection is None
+    if own:
+        connection = _connect(database_url)
+    try:
+        connection.autocommit = False
+        # 1. short transaction: tables exist, when did this build start, when did the last one finish
         with connection, connection.cursor() as cursor:
             _ensure_schema(cursor)
-            cursor.execute("SELECT CURRENT_TIMESTAMP")
-            build_started_at = cursor.fetchone()[0]
-            last_indexed_at = _get_last_indexed_at(cursor)
-    full = force_full or last_indexed_at is None
+            cursor.execute("SELECT CURRENT_TIMESTAMP, "
+                           "(SELECT last_indexed_at FROM index_state WHERE singleton = TRUE)")
+            build_started_at, last_indexed_at = cursor.fetchone()
+        full = force_full or last_indexed_at is None
 
-    # 2. read the pages to index (retried batches, outside the write transaction)
-    if full:
-        print("Full build: reading all pages ...")
-        documents = _fetch_pages(database_url)
-    else:
-        documents = _fetch_pages(database_url, updated_after=last_indexed_at, updated_before=build_started_at)
+        # 2. read the pages to index (retried batches, outside the write transaction)
+        connection.autocommit = True
+        if full:
+            print("Full build: reading all pages ...")
+            documents = _fetch_pages(database_url, connection=connection)
+        else:
+            documents = _fetch_pages(database_url, updated_after=last_indexed_at, updated_before=build_started_at,
+                                     connection=connection)
+        if connection.closed:                       # the read had to reconnect
+            connection = _connect(database_url)
+            own = True
 
-    # 3. one write transaction: the index changes all at once or not at all
-    with closing(_connect(database_url)) as connection:
+        # 3. one write transaction: the index changes all at once or not at all
+        connection.autocommit = False
         with connection, connection.cursor() as cursor:
             if full:
                 term_frequencies, document_frequencies, norms = _prepare_index(documents)
@@ -418,14 +418,29 @@ def build_index(database_url=None, *, force_full=False):
                 result.update({"mode": "incremental", "changed_pages": len(documents)})
 
             _record_build(cursor, build_started_at)
+        connection.autocommit = True
+        if vacuum:
+            vacuum_index(connection=connection)
+    finally:
+        if own:
+            connection.close()
+    result["seconds"] = round(time.time() - started, 1)
+    return result
 
-    # Fresh statistics and visibility map, so searches use fast index-only scans straight away
-    with closing(_connect(database_url)) as connection:
+
+def vacuum_index(database_url=None, *, connection=None):
+    """Fresh statistics and visibility map, so searches use fast index-only scans straight away."""
+    own = connection is None
+    if own:
+        load_dotenv()
+        connection = _connect(database_url or os.environ.get("DATABASE_URL"))
+    try:
         connection.autocommit = True
         with connection.cursor() as cursor:
             cursor.execute("VACUUM (ANALYZE) postings, terms, page_norms")
-    result["seconds"] = round(time.time() - started, 1)
-    return result
+    finally:
+        if own:
+            connection.close()
 
 
 def main(argv=None):

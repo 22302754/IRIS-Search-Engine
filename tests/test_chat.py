@@ -134,7 +134,11 @@ def answers(monkeypatch):
     monkeypatch.setitem(app.config, "ANSWER_PROVIDER", fake_answer)
 
 
-def test_chat_page_loads_with_a_greeting_and_a_form():
+def test_chat_page_loads_with_a_greeting_and_a_form(monkeypatch):
+    import web.app as web_app
+
+    # without this, a computer with DATABASE_URL in .env greets with its own websites instead
+    monkeypatch.setattr(web_app, "visible_sites", lambda: None)
     response = app.test_client().get("/chat")
     html = response.get_data(as_text=True)
     assert response.status_code == 200

@@ -88,6 +88,36 @@ def test_the_queue_copy_is_in_breadth_first_then_arrival_order():
     assert shown["recent"][0]["url"] == "https://s/a"
 
 
+def test_the_one_queue_list_shows_each_link_with_its_number_and_status():
+    queue = QueueTracker()
+    for key, page in enumerate(["a", "b", "c", "d", "e"], 1):
+        queue.added(key, f"https://s/{page}", 1)
+    for key, page in [(1, "a"), (2, "b"), (3, "c")]:
+        queue.taken(key, f"https://s/{page}", 1)
+    queue.finish("https://s/a", "saved")
+    queue.finish("https://s/b", "skipped", "robots.txt")
+    rows = [(item["number"], item["url"][-1], item["status"], item["note"]) for item in queue.snapshot()["items"]]
+    assert rows == [(1, "a", "saved", ""), (2, "b", "skipped", "robots.txt"), (3, "c", "downloading", ""),
+                    (4, "d", "waiting", ""), (5, "e", "waiting", "")]
+    assert queue.snapshot()["counts"] == {"saved": 1, "skipped": 1, "error": 0, "downloading": 1, "waiting": 2}
+    queue.cancel_active()                    # Stop indexing: the download in progress and the waiting links end
+    shown = queue.snapshot()
+    assert [(item["status"], item["note"]) for item in shown["items"][2:]] == [
+        ("skipped", "stopped while downloading"), ("skipped", "stopped before download"), ("skipped", "stopped before download")]
+    assert shown["size"] == 0 and shown["counts"]["skipped"] == 4 and shown["counts"]["waiting"] == 0
+
+
+def test_a_redirect_closes_the_old_address_in_the_queue_list():
+    queue = QueueTracker()
+    queue.added(1, "https://s/old", 0)
+    queue.taken(1, "https://s/old", 0)
+    queue.added(2, "https://s/new", 0)
+    queue.taken(2, "https://s/new", 0, redirected_from="https://s/old")
+    first, second = queue.snapshot()["items"]
+    assert (first["url"], first["status"], first["note"]) == ("https://s/old", "skipped", "redirected")
+    assert (second["url"], second["status"]) == ("https://s/new", "downloading")
+
+
 # ------------------------------------------------------------------ pages (no database)
 def test_the_welcome_page_has_index_with_iris_above_search_with_iris():
     html = app.test_client().get("/").get_data(as_text=True)
@@ -242,6 +272,8 @@ def test_a_full_indexing_job_crawls_indexes_and_can_be_searched(database, local_
     assert job["status"] == "done" and job["pages_saved"] == len(SITE)
     queue = job["progress"]["queue"]
     assert queue["size"] == 0 and queue["dequeued"] >= len(SITE) and queue["duplicates"] > 0
+    assert queue["counts"]["saved"] == len(SITE) and queue["counts"]["downloading"] == 0      # every link ended
+    assert {item["status"] for item in queue["items"]} <= {"saved", "skipped", "error"}
     assert job["progress"]["index"]["documents"] == len(SITE) or job["progress"]["index"]["changed_pages"] == len(SITE)
     site = jobs.site_name(local_site)
     assert jobs.status(cursor)["sites"] == [dict(jobs.status(cursor)["sites"][0], site=site, pages=len(SITE),
@@ -416,7 +448,7 @@ def test_every_part_of_the_indexing_panel_explains_itself(monkeypatch):
     assert html.count('class="index-hint"') == 6
     assert "<b>Stop indexing</b> ends the download" in html and "<b>Start indexing</b> sends IRIS" in html
     assert 'class="index-q" title="Status:' in html
-    assert "Links found on the pages wait here" in html and "The newest first" in html
+    assert "One list for the whole journey of a link" in html and "Just taken from the queue" not in html
 
 
 def test_cached_stemming_gives_the_same_terms_as_the_porter_stemmer():

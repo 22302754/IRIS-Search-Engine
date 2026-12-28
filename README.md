@@ -56,7 +56,7 @@ The names, table columns and JSON formats that connect the modules are fixed in
 | Page | What it shows |
 | --- | --- |
 | Welcome (`/`) | **Index with IRIS** (Start indexing) above **Search with IRIS** (Start searching) |
-| [Indexing](https://iris-search-re83.onrender.com/indexing) (`/indexing`) | Type a website's address and press **Start indexing** (no page limit). The four stages of indexing, live. Live progress: pages in the queue, downloaded, saved, duplicate links skipped, pages blocked by robots.txt, errors. The **crawl queue**: the links waiting, in the order they will be visited (breadth-first, then first-in-first-out), and the links just taken from it. **Stop indexing** stops the crawl at once; the pages saved until then are still indexed. The indexed websites can be searched, re-indexed or deleted (deleting also removes their crawl from the page) |
+| [Indexing](https://iris-search-re83.onrender.com/indexing) (`/indexing`) | Type a website's address and press **Start indexing** (no page limit). The four stages of indexing, live. Live progress: pages in the queue, downloaded, saved, duplicate links skipped, pages blocked by robots.txt, errors. The **crawl queue** as one list: every link keeps its number from when it entered the queue, and its status changes in place — waiting → downloading → saved, skipped (with the reason: robots.txt, copy of another page, stopped …) or error (404, time-out) — with a count for each status. Links are taken breadth-first, then first-in-first-out. **Stop indexing** stops the crawl at once; the pages saved until then are still indexed. The indexed websites can be searched, re-indexed or deleted (deleting also removes their crawl from the page) |
 | Search (`/search-engine`) | A simple start page like Google: the IRIS search box with recent searches and suggestions while typing |
 | Results (`/results`) | Up to 10 results per page with the query words in bold, and a picture when the page has one |
 | *How was this ranked?* (`/explain`) | TF, DF, IDF, cosine similarity and every bonus behind one result's score |
@@ -99,7 +99,8 @@ italic, underline or a sub-heading + 0.05 × query words in the page's web addre
   of 11.5 s with 8 pages, and the crawl saved about 20 times more pages in the same time.
 - Every half second the job writes its progress and a copy of the crawl queue to its `crawl_jobs` row; the page
   reads it every second. [crawler/queue_view.py](crawler/queue_view.py) watches Scrapy's scheduler: each link that
-  enters the queue, is refused as a duplicate, or is taken out to be downloaded.
+  enters the queue, is refused as a duplicate, or is taken out to be downloaded; the spider then reports how each
+  download ended (saved, skipped and why, or error), so the page can show each link's whole journey in one list.
 - **Stop indexing** sets a flag that the job checks every half second; the crawl closes without waiting for the
   download in progress.
 - **Each computer has its own websites**, like its search history: a browser gets an anonymous random id (cookie
@@ -147,7 +148,7 @@ change on the judged results.
 | `GET /search` JSON API, *Look up a page in the index* | Hani | ✅ |
 | Search and results pages, history, suggestions, *How was this ranked?*, explanation pages | Elpi, Team | ✅ |
 | Ask IRIS assistant, Did you mean, exact-phrase search | Team | ✅ |
-| Tests on every pull request (GitHub Actions) | Elpi | ✅ 291 tests ([testing](docs/report/testing-section.md)) |
+| Tests on every pull request (GitHub Actions) | Elpi | ✅ 293 tests ([testing](docs/report/testing-section.md)) |
 
 ## Roadmap
 
@@ -174,7 +175,7 @@ IRIS-Search-Engine/
 ├── ranker/             ranking, search, ranking details, assistant (answer.py), spelling, evaluation tools
 ├── web/                Flask app: welcome, indexing, search, results, history, explanation pages, assistant, APIs
 ├── infra/              backup, restore, data-quality check, smoke test
-├── tests/              291 pytest tests
+├── tests/              293 pytest tests
 ├── docs/               requirements, contracts, schema, test queries, meeting notes, report sections
 ├── .github/workflows/  tests on every pull request · twice-weekly re-index
 ├── render.yaml         hosting settings for Render

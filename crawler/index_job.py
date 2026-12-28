@@ -121,6 +121,7 @@ class JobReporter:
         if self.loop is not None and self.loop.running:
             self.loop.stop()
         self.stopping = True
+        self.tracker.cancel_active("stopped" if reason == "stopped" else "not finished")
         self.report(spider, wait=True)
         if self.writer is not None:
             self.writer.shutdown(wait=True)
@@ -146,6 +147,7 @@ def crawl(job, workdir):
 
     tracker = QueueTracker()
     ObservedScheduler.tracker = tracker
+    IrisSpider.tracker = tracker
     settings = Settings()
     settings.setdict({
         "SCHEDULER": "crawler.queue_view.ObservedScheduler",

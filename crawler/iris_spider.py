@@ -195,6 +195,13 @@ class IrisSpider(scrapy.Spider):
         self.removed_reasons = Counter() # thin / duplicate / gone
         self.started = time.time()
 
+    tracker = None                       # the Indexing page's queue view (crawler.queue_view), set by index_job
+
+    def mark(self, request_url, status, note=""):
+        """Tell the queue view how the download of request_url ended: saved, skipped or error."""
+        if self.tracker is not None:
+            self.tracker.finish(request_url, status, note)
+
     # ---- called by the pipelines at start-up with the pages of earlier runs
     def load_known(self, rows):
         """rows: iterable of dicts with url, content_hash, etag, last_modified (missing keys allowed)."""
@@ -267,16 +274,20 @@ class IrisSpider(scrapy.Spider):
         site = response.meta["site"]
         rules = self.rules_by_name[site]
         url = canonicalize(response.url)
+        asked = response.request.url             # the address as it was taken from the queue
         if not self.wants(url, site):
+            self.mark(asked, "skipped", "not needed")
             return
         if response.status == 304:            # conditional request: page not modified
             if url not in self.seen_run:
                 self.seen_run.add(url)
                 self.result[site]["unchanged"] += 1
+            self.mark(asked, "saved", "unchanged")
             return
 
         html = page_html(response)
         if html is None:
+            self.mark(asked, "skipped", "not HTML")
             self.skipped["not_html"] += 1
             if self.skipped["not_html"] <= 10:
                 self.logger.info("Not an HTML page (Content-Type %r): %s",
@@ -291,12 +302,15 @@ class IrisSpider(scrapy.Spider):
                 rules.host = moved_to
         if not rules.accepts(url):
             if not start_page:                 # a redirect led outside the allowed area
+                self.mark(asked, "skipped", "outside the website")
                 self.skipped["redirect_outside"] += 1
                 return
             # the start page itself is excluded by the site's rules (e.g. Wikipedia's Main_Page, a menu):
             # it is not saved, but its links are still followed
+            self.mark(asked, "skipped", "menu page: links only")
             self.skipped["start_page_not_saved"] += 1
         elif url in self.seen_run:             # e.g. two URLs redirecting to the same page
+            self.mark(asked, "skipped", "same page")
             self.skipped["duplicate_url"] += 1
             return
         else:
@@ -316,8 +330,10 @@ class IrisSpider(scrapy.Spider):
 
     def save_page(self, response, html, url, site, rules):
         """Decide new / updated / unchanged / skipped, and yield the item to store."""
+        asked = response.request.url
         page = extract_page(html, url)
         if page is None:
+            self.mark(asked, "skipped", "almost no text")
             if url in self.known:             # an old page that is now only a menu or a stub
                 yield self.delete_item(url, site, "thin")
             else:
@@ -329,10 +345,13 @@ class IrisSpider(scrapy.Spider):
         old = self.known.get(url)
         if old and old.get("hash") == page["content_hash"]:
             self.result[site]["unchanged"] += 1
+            self.mark(asked, "saved", "unchanged")
             return
         if not old and self.site_is_full(site):
+            self.mark(asked, "skipped", "page limit")
             return
         if not self.dedup.is_new_content(page["content_hash"]):
+            self.mark(asked, "skipped", "copy of another page")
             if old:                       # its text is now a copy of another page: drop the stale row
                 yield self.delete_item(url, site, "duplicate")
             else:
@@ -340,6 +359,7 @@ class IrisSpider(scrapy.Spider):
             return
 
         action = "update" if old else "new"
+        self.mark(asked, "saved", "updated" if old else "")
         self.result[site]["updated" if old else "new"] += 1
         self.known[url] = {"hash": page["content_hash"],
                            "etag": _header(response, "ETag"),
@@ -371,7 +391,14 @@ class IrisSpider(scrapy.Spider):
         site = failure.request.meta.get("site", "?")
         # HttpError (404, 500 ...) is a kind of IgnoreRequest, so check it first
         if not failure.check(HttpError) and failure.check(IgnoreRequest):
-            return                              # dropped on purpose (site limit, robots.txt)
+            reason = str(failure.value)         # dropped on purpose (site limit, robots.txt)
+            self.mark(failure.request.url, "skipped", "robots.txt" if "robots" in reason else "page limit")
+            return
+        if failure.check(HttpError):
+            self.mark(failure.request.url, "error", str(failure.value.response.status))
+        else:
+            self.mark(failure.request.url, "error", "time-out" if "imeout" in type(failure.value).__name__
+                      else "failed")
         self.errors[site] += 1
         self.logger.debug("Download failed (%s): %s", site, failure.request.url)
         if failure.check(HttpError) and failure.value.response.status in (404, 410):

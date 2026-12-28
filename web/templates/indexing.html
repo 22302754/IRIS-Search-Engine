@@ -82,34 +82,33 @@
         <div><dt>Errors</dt><dd data-field="errors">{{ progress.get("errors", 0) }}</dd><p class="index-hint">Pages that could not be downloaded (broken link, server error, time-out).</p></div>
       </dl>
 
-      <div class="index-queue">
-        <section>
-          <h2>Crawl queue <span class="index-count" data-field="queue_count">{{ queue.get("size", 0) }} waiting</span></h2>
-          <p class="index-help">Links found on the pages wait here. The crawler takes them from the top:
-            pages closest to the start address first (breadth-first), in the order they were found (FIFO).
-            A link that is already in the queue or was already visited is not added again.</p>
-          <ol class="index-links" data-field="queue">
-            {% for item in queue.get("next", []) %}
-              <li><span class="index-link">{{ item.url }}</span></li>
-            {% else %}
-              <li class="index-empty">The queue is empty.</li>
-            {% endfor %}
-          </ol>
-          <p class="index-more" data-field="queue_more" {% if queue.get("size", 0) <= queue.get("next", [])|length %}hidden{% endif %}>
-            + {{ queue.get("size", 0) - queue.get("next", [])|length }} more</p>
-        </section>
-        <section>
-          <h2>Just taken from the queue</h2>
-          <p class="index-help">The newest first. Each one is downloaded, its text is saved, and its links go to the queue.</p>
-          <ul class="index-links" data-field="recent">
-            {% for item in queue.get("recent", []) %}
-              <li><span class="index-link">{{ item.url }}</span></li>
-            {% else %}
-              <li class="index-empty">Nothing yet.</li>
-            {% endfor %}
-          </ul>
-        </section>
-      </div>
+      {% set counts = queue.get("counts") or {} %}
+      <section class="index-queue">
+        <h2>Crawl queue <span class="index-count" data-field="queue_count">{{ queue.get("size", 0) }} waiting</span></h2>
+        <p class="index-help">One list for the whole journey of a link. A link found on a page joins the queue at the
+          bottom with its number; the crawler takes links from the top (pages closest to the start address first,
+          then in the order they were found: FIFO); {{ workers }} are downloaded at the same time, and each one ends
+          as saved, skipped (with the reason) or error. A link already in the queue or already visited is not added
+          again.</p>
+        <p class="queue-legend" data-field="queue_counts">
+          <span class="qs qs-saved">saved <b>{{ counts.get("saved", 0) }}</b></span>
+          <span class="qs qs-skipped">skipped <b>{{ counts.get("skipped", 0) }}</b></span>
+          <span class="qs qs-error">error <b>{{ counts.get("error", 0) }}</b></span>
+          <span class="qs qs-downloading">downloading <b>{{ counts.get("downloading", 0) }}</b></span>
+          <span class="qs qs-waiting">waiting <b>{{ counts.get("waiting", queue.get("size", 0)) }}</b></span>
+        </p>
+        <ol class="queue-list" data-field="queue">
+          {% for item in queue.get("items", []) %}
+            <li class="q-{{ item.status }}"><span class="q-num">{{ "#%d"|format(item.number) if item.number else "" }}</span>
+              <span class="index-link">{{ item.url }}</span>
+              <span class="qs qs-{{ item.status }}">{{ item.status }}{% if item.note %}: {{ item.note }}{% endif %}</span></li>
+          {% else %}
+            <li class="index-empty">The queue is empty.</li>
+          {% endfor %}
+        </ol>
+        <p class="index-more" data-field="queue_more" {% if queue.get("size", 0) <= queue.get("next", [])|length %}hidden{% endif %}>
+          + {{ queue.get("size", 0) - queue.get("next", [])|length }} more waiting</p>
+      </section>
       <p class="index-done" data-field="done" {% if not job or job.status not in ("done", "stopped") %}hidden{% endif %}>
         <a href="{{ url_for('home') }}">Search the indexed pages &rarr;</a></p>
     </section>

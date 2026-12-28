@@ -34,13 +34,25 @@
     errorBox.hidden = !message;
   }
 
-  function links(list, items, emptyText) {
+  var ORDER = ["saved", "skipped", "error", "downloading", "waiting"];
+  function queueList(list, items) {                     // the one list: finished, downloading, waiting
     list.textContent = "";
-    if (!items || !items.length) { list.appendChild(el("li", "index-empty", emptyText)); return; }
+    if (!items || !items.length) { list.appendChild(el("li", "index-empty", "The queue is empty.")); return; }
     items.forEach(function (item) {
-      var li = el("li");
+      var li = el("li", "q-" + item.status);
+      li.appendChild(el("span", "q-num", item.number ? "#" + item.number : ""));
       li.appendChild(el("span", "index-link", item.url));
+      li.appendChild(el("span", "qs qs-" + item.status, item.status + (item.note ? ": " + item.note : "")));
       list.appendChild(li);
+    });
+  }
+  function queueCounts(box, counts, size) {
+    box.textContent = "";
+    ORDER.forEach(function (name) {
+      var value = counts && counts[name] !== undefined ? counts[name] : (name === "waiting" ? size : 0);
+      var chip = el("span", "qs qs-" + name, name + " ");
+      chip.appendChild(el("b", null, value));
+      box.appendChild(chip);
     });
   }
 
@@ -145,11 +157,12 @@
     setText("duplicates", queue.duplicates || 0);
     setText("robots", progress.robots_forbidden || 0);
     setText("errors", progress.errors || 0);
-    links(field("queue"), queue.next, "The queue is empty.");
-    links(field("recent"), queue.recent, "Nothing yet.");
-    var more = (queue.size || 0) - ((queue.next || []).length);
+    queueList(field("queue"), queue.items || queue.next);
+    queueCounts(field("queue_counts"), queue.counts, queue.size || 0);
+    var more = queue.dropped ? queue.dropped - ((queue.next || []).length)
+                             : (queue.size || 0) - ((queue.next || []).length);
     field("queue_more").hidden = more <= 0;
-    setText("queue_more", "+ " + more + " more");
+    setText("queue_more", "+ " + more + (queue.dropped ? " more not downloaded (stopped)" : " more waiting"));
     field("done").hidden = !(job.status === "done" || job.status === "stopped");
     return active;
   }

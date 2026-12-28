@@ -461,3 +461,12 @@ def test_cached_stemming_gives_the_same_terms_as_the_porter_stemmer():
     assert preprocess(" ".join(words)) == [porter.stem(w) for w in "crawling crawled crawler indexes indexing ranked relational connections yirtici".split()]
     preprocess("crawling " * 1000)
     assert _stem.cache_info().hits >= 999                # each word is stemmed once, then remembered
+
+
+def test_the_indexing_page_links_to_search_instead_of_to_itself(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    client = app.test_client()
+    nav = client.get("/indexing").get_data(as_text=True).split('aria-label="IRIS pages"')[1].split("</nav>")[0]
+    assert 'href="/search-engine"' in nav and ">Search</a>" in nav and ">Indexing</a>" not in nav
+    other = client.get("/history").get_data(as_text=True).split('aria-label="IRIS pages"')[1].split("</nav>")[0]
+    assert ">Indexing</a>" in other

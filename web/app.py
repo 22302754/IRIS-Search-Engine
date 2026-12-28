@@ -36,7 +36,20 @@ def static_version():
     folder = os.path.join(app.root_path, "static")
     stamps = [os.path.getmtime(os.path.join(folder, name)) for name in ("style.css", "iris.js", "chat.js", "chat.css", "indexing.js", "landing.css", "index-demo.css", "index-demo.js")
               if os.path.exists(os.path.join(folder, name))]
-    return {"asset_version": int(max(stamps)) if stamps else 0, "chat_greeting": CHAT_MESSAGES["greeting"]}
+    return {"asset_version": int(max(stamps)) if stamps else 0, "chat_greeting": _LazyText(chat_greeting)}
+
+
+class _LazyText:
+    """Text worked out only when a template prints it (the chat greeting reads this browser's websites)."""
+
+    def __init__(self, make):
+        self.make = make
+
+    def __str__(self):
+        return self.make()
+
+    def __html__(self):
+        return str(escape(self.make()))
 app.jinja_env.filters["highlight"] = lambda value, query: highlight(value, query)
 
 PER_PAGE = 10
@@ -542,11 +555,31 @@ CHAT_MESSAGES = {
     "answer": "Here is what the crawled pages say:",
     "none": "I could not find an answer in the crawled pages. Try other words, or look at all the search results.",
     "offline": "The search database is not available right now, so I cannot read the crawled pages.",
+    "no_sites": "You have not indexed any website yet. Add one on the Indexing page, then ask me about it.",
 }
 
 
-def chat_reply(question):
-    """The assistant's reply as JSON-ready data (used by /chat and /chat/ask)."""
+def _site_list(sites):
+    shown = ", ".join(sites[:3])
+    return shown + (f" and {len(sites) - 3} more" if len(sites) > 3 else "")
+
+
+def chat_greeting():
+    """The assistant answers from the websites this browser indexed, so it says which ones."""
+    sites = visible_sites()
+    if sites is None:                                   # no database (tests)
+        return CHAT_MESSAGES["greeting"]
+    if not sites:
+        return "Hello! I answer questions with sentences from the websites you index. " + CHAT_MESSAGES["no_sites"]
+    return (f"Hello! I answer questions with sentences from the websites you indexed: {_site_list(sites)}. "
+            "Ask me anything about them.")
+
+
+def chat_reply(question, site=None):
+    """The assistant's reply as JSON-ready data (used by /chat and /chat/ask).
+
+    It reads only the websites this browser indexed (visible_sites); with ``site`` (the chat opened on that
+    website's search page) only that website."""
     from ranker.answer import is_greeting
 
     started = perf_counter()
@@ -554,7 +587,7 @@ def chat_reply(question):
     reply = {"question": question, "kind": "none", "sentences": [], "pages": [],
              "search_url": f"/results?q={quote_plus(question)}"}
     if is_greeting(question):
-        reply.update(kind="greeting", message=CHAT_MESSAGES["greeting"], time_ms=0)
+        reply.update(kind="greeting", message=chat_greeting(), time_ms=0)
         return reply
 
     provider = app.config.get("ANSWER_PROVIDER")
@@ -565,6 +598,12 @@ def chat_reply(question):
             from ranker.answer import answer
 
             sites = visible_sites()
+            if sites is not None and site in sites:
+                sites = [site]                                # asked on one website's search page
+                reply["search_url"] += f"&site={quote_plus(site)}"
+            if sites == []:                                   # nothing indexed yet in this browser
+                reply.update(kind="no_sites", message=CHAT_MESSAGES["no_sites"], time_ms=0)
+                return reply
             found = _with_connection(lambda connection: answer(connection, question, sites=sites))
     except SearchBackendUnavailable:
         found = {"kind": "offline", "sentences": [], "pages": []}
@@ -587,7 +626,7 @@ def chat_page():
     """The IRIS assistant on a full page. Every other page has it as a floating chat window (_chat_widget.html);
     this page is where the window's button leads when JavaScript is off."""
     question = request.args.get("q", "").strip()[:300]
-    reply = chat_reply(question) if question else None
+    reply = chat_reply(question, request.args.get("site") or None) if question else None
     return render_template("chat.html", question=question, reply=reply)
 
 
@@ -596,7 +635,7 @@ def chat_api():
     question = request.args.get("q", "").strip()
     if not question:
         return jsonify({"error": "empty question"}), 400
-    return jsonify(chat_reply(question))
+    return jsonify(chat_reply(question, request.args.get("site") or None))
 
 
 # --------------------------------------------------------------------------- Indexing page

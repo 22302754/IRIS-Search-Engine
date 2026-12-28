@@ -14,7 +14,7 @@
           {% endfor %}
         </ol>
       {% endif %}
-      {% if reply.kind not in ("greeting", "offline") %}
+      {% if reply.kind not in ("greeting", "offline", "no_sites") %}
         <p class="chat-more"><a href="{{ reply.search_url }}">See all search results for &ldquo;{{ reply.question }}&rdquo; &rarr;</a></p>
       {% endif %}
     </div>

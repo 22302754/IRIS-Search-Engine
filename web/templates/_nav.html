@@ -1,5 +1,9 @@
 <nav class="site-links" aria-label="IRIS pages">
+  {% if request.endpoint == 'indexing_page' %}
+  <a class="history-link" href="{{ url_for('home') }}">{% include "_icon_search.html" %}Search</a>
+  {% else %}
   <a class="history-link" href="{{ url_for('indexing_page') }}">{% include "_icon_indexing.html" %}Indexing</a>
+  {% endif %}
   <a class="history-link" href="{{ url_for('history_page') }}">{% include "_icon_history.html" %}Search history</a>
   <a href="{{ url_for('how_it_works') }}">How results are sorted</a>
   <a href="{{ url_for('database_page') }}">How we store information</a>

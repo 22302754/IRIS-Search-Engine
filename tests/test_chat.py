@@ -134,7 +134,11 @@ def answers(monkeypatch):
     monkeypatch.setitem(app.config, "ANSWER_PROVIDER", fake_answer)
 
 
-def test_chat_page_loads_with_a_greeting_and_a_form():
+def test_chat_page_loads_with_a_greeting_and_a_form(monkeypatch):
+    import web.app as web_app
+
+    # without this, a computer with DATABASE_URL in .env greets with its own websites instead
+    monkeypatch.setattr(web_app, "visible_sites", lambda: None)
     response = app.test_client().get("/chat")
     html = response.get_data(as_text=True)
     assert response.status_code == 200
@@ -197,3 +201,44 @@ def test_every_page_has_the_floating_assistant(url, monkeypatch):
 def test_the_chat_page_has_no_second_floating_window():
     html = app.test_client().get("/chat").get_data(as_text=True)
     assert "data-chat-widget" not in html
+
+
+# ------------------------------------------------------------------ the websites this browser indexed
+def test_the_assistant_greets_with_the_websites_this_browser_indexed(monkeypatch):
+    import web.app as web_app
+
+    monkeypatch.setattr(web_app, "visible_sites", lambda: ["docs.python.org", "flask.palletsprojects.com"])
+    html = app.test_client().get("/chat").get_data(as_text=True)
+    assert "the websites you indexed: docs.python.org, flask.palletsprojects.com" in html
+    assert "docs.python.org" in app.test_client().get("/chat/ask?q=hello").get_json()["message"]
+
+
+def test_with_nothing_indexed_the_assistant_points_to_the_indexing_page(monkeypatch):
+    import web.app as web_app
+
+    monkeypatch.setattr(web_app, "visible_sites", lambda: [])
+    reply = app.test_client().get("/chat/ask?q=what+is+python").get_json()
+    assert reply["kind"] == "no_sites" and "Indexing page" in reply["message"] and reply["sentences"] == []
+    assert "You have not indexed any website yet" in app.test_client().get("/chat").get_data(as_text=True)
+
+
+def test_on_one_websites_search_page_the_assistant_reads_only_that_website(monkeypatch):
+    import ranker.answer
+    import web.app as web_app
+
+    asked = {}
+
+    def fake_answer(connection, question, site=None, sites=None):
+        asked["sites"] = sites
+        return {"kind": "none", "sentences": [], "pages": []}
+
+    monkeypatch.setattr(web_app, "visible_sites", lambda: ["a.example", "b.example"])
+    monkeypatch.setattr(web_app, "_with_connection", lambda work: work(None))
+    monkeypatch.setattr(ranker.answer, "answer", fake_answer)
+    client = app.test_client()
+    client.get("/chat/ask?q=python")
+    assert asked["sites"] == ["a.example", "b.example"]             # every website of this browser
+    reply = client.get("/chat/ask?q=python&site=b.example").get_json()
+    assert asked["sites"] == ["b.example"] and reply["search_url"].endswith("&site=b.example")
+    client.get("/chat/ask?q=python&site=someone-else.example")       # not this browser's: ignored
+    assert asked["sites"] == ["a.example", "b.example"]

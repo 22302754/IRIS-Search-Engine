@@ -63,7 +63,7 @@ The names, table columns and JSON formats that connect the modules are fixed in
 | [Search history](https://iris-search-re83.onrender.com/history) | Every search made in this browser; click one to see its results again. Kept only in the browser |
 | [How results are sorted](https://iris-search-re83.onrender.com/how-it-works) | Crawl → index → rank, the score formula, and *Look up a page in the index*: enter an address and see step by step whether IRIS has indexed it |
 | [How we store information](https://iris-search-re83.onrender.com/database) | The database tables and one real page, table by table, from its text to its postings |
-| **Ask IRIS** (floating button, bottom right of every page) | A chat assistant: ask a question in plain words, get the best sentences from the indexed pages with a link to each page. The conversation stays open while you move between pages |
+| **Ask IRIS** (floating button, bottom right of every page) | A chat assistant: ask a question in plain words, get the best sentences from the websites you indexed (only yours; on one website's search page, only that website), with a link to each page. Its greeting names your websites; with none indexed it points to the Indexing page. The conversation stays open while you move between pages |
 
 ## Searching
 
@@ -148,7 +148,7 @@ change on the judged results.
 | `GET /search` JSON API, *Look up a page in the index* | Hani | ✅ |
 | Search and results pages, history, suggestions, *How was this ranked?*, explanation pages | Elpi, Team | ✅ |
 | Ask IRIS assistant, Did you mean, exact-phrase search | Team | ✅ |
-| Tests on every pull request (GitHub Actions) | Elpi | ✅ 293 tests ([testing](docs/report/testing-section.md)) |
+| Tests on every pull request (GitHub Actions) | Elpi | ✅ 297 tests ([testing](docs/report/testing-section.md)) |
 
 ## Roadmap
 
@@ -175,7 +175,7 @@ IRIS-Search-Engine/
 ├── ranker/             ranking, search, ranking details, assistant (answer.py), spelling, evaluation tools
 ├── web/                Flask app: welcome, indexing, search, results, history, explanation pages, assistant, APIs
 ├── infra/              backup, restore, data-quality check, smoke test
-├── tests/              293 pytest tests
+├── tests/              297 pytest tests
 ├── docs/               requirements, contracts, schema, test queries, meeting notes, report sections
 ├── .github/workflows/  tests on every pull request · twice-weekly re-index
 ├── render.yaml         hosting settings for Render

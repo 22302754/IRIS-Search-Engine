@@ -86,7 +86,7 @@
         });
         bubble.appendChild(ol);
       }
-      if (reply.kind !== "greeting" && reply.kind !== "offline") {
+      if (reply.kind !== "greeting" && reply.kind !== "offline" && reply.kind !== "no_sites") {
         var more = el("p", "chat-more");
         more.appendChild(link(reply.search_url, "See all search results for “" + reply.question + "” →"));
         bubble.appendChild(more);
@@ -119,7 +119,10 @@
       input.value = "";
       button.disabled = true;
       scrollDown();
-      fetch("/chat/ask?q=" + encodeURIComponent(question), { headers: { Accept: "application/json" } })
+      // on one website's search page (?site=...), the answer comes from that website only
+      var site = new URLSearchParams(window.location.search).get("site");
+      fetch("/chat/ask?q=" + encodeURIComponent(question) + (site ? "&site=" + encodeURIComponent(site) : ""),
+            { headers: { Accept: "application/json" } })
         .then(function (response) {
           if (!response.ok) { throw new Error("HTTP " + response.status); }
           return response.json();

@@ -1,4 +1,5 @@
 import argparse
+import datetime
 import io
 import math
 import time
@@ -11,6 +12,7 @@ from psycopg2.extras import execute_values
 
 from preprocessing.preprocess import preprocess
 
+_BUILD_LOCK = 7243101          # pg_advisory_lock key: one index update at a time
 _BATCH_SIZE = 1000
 _PAGE_FETCH_SIZE = 100
 
@@ -361,14 +363,29 @@ def build_index(database_url=None, *, force_full=False, connection=None, vacuum=
     own = connection is None
     if own:
         connection = _connect(database_url)
+    locked = False
     try:
+        # one index update at a time: after Stop, the old job may still be indexing when a new one starts
+        connection.autocommit = True
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_lock(%s)", (_BUILD_LOCK,))
+        locked = True
         connection.autocommit = False
         # 1. short transaction: tables exist, when did this build start, when did the last one finish
         with connection, connection.cursor() as cursor:
             _ensure_schema(cursor)
+            # the checkpoint is also kept before the oldest transaction still open elsewhere: a batch of pages
+            # being written right now (another job's crawler) commits after this build has read the pages, with an
+            # updated_at earlier than now; the next build must still read it
             cursor.execute("SELECT CURRENT_TIMESTAMP, "
-                           "(SELECT last_indexed_at FROM index_state WHERE singleton = TRUE)")
-            build_started_at, last_indexed_at = cursor.fetchone()
+                           "(SELECT last_indexed_at FROM index_state WHERE singleton = TRUE), "
+                           "(SELECT min(xact_start) FROM pg_stat_activity WHERE datname = current_database() "
+                           " AND pid <> pg_backend_pid() AND xact_start IS NOT NULL AND state <> 'idle')")
+            build_started_at, last_indexed_at, oldest_open = cursor.fetchone()
+            # (a page written in that transaction has updated_at = its start, and pages newer than the checkpoint
+            # are read, so the checkpoint is put just before it)
+            checkpoint = (min(build_started_at, oldest_open - datetime.timedelta(milliseconds=1)) if oldest_open
+                          else build_started_at)
         full = force_full or last_indexed_at is None
 
         # 2. read the pages to index (retried batches, outside the write transaction)
@@ -417,11 +434,19 @@ def build_index(database_url=None, *, force_full=False, connection=None, vacuum=
                 result = _index_statistics(cursor)
                 result.update({"mode": "incremental", "changed_pages": len(documents)})
 
-            _record_build(cursor, build_started_at)
+            _record_build(cursor, checkpoint)      # a page read twice is simply replaced, never missed
         connection.autocommit = True
         if vacuum:
             vacuum_index(connection=connection)
     finally:
+        if locked and not connection.closed:
+            try:
+                connection.rollback()
+                connection.autocommit = True
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT pg_advisory_unlock(%s)", (_BUILD_LOCK,))
+            except Exception:
+                pass
         if own:
             connection.close()
     result["seconds"] = round(time.time() - started, 1)

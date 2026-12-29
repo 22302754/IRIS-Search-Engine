@@ -401,7 +401,9 @@ def test_the_clock_stops_when_stop_is_pressed(database):
     jobs.update_job(cursor, job_id, status="crawling", started_at=jobs.get_job(cursor, job_id)["created_at"])
     jobs.request_stop(cursor)
     first = jobs.get_job(cursor, job_id)
-    assert first["finished_at"] is not None and first["active"]       # still saving its pages, but the clock stopped
+    # stopped at once: the clock stops and a new indexing can start; the pages go into the index in the background
+    assert first["finished_at"] is not None and first["status"] == "stopped" and not first["active"]
+    jobs.create_job(cursor, "https://b.example/", 20)
     time.sleep(1.2)
     assert jobs.get_job(cursor, job_id)["seconds"] == first["seconds"]
 
@@ -484,3 +486,13 @@ def test_the_queue_remembers_how_the_start_address_ended():
 def test_the_indexing_page_explains_a_refused_start_address():
     script = (ROOT / "web" / "static" / "indexing.js").read_text(encoding="utf-8")
     assert "The website refused the crawler (HTTP " in script and "nothingSaved(queue.first)" in script
+
+
+def test_stop_while_building_the_index_also_stops_at_once(database):
+    cursor = database["cursor"]
+    job_id = jobs.create_job(cursor, "https://a.example/", 20)
+    jobs.update_job(cursor, job_id, status="indexing")
+    assert jobs.request_stop(cursor) is True
+    job = jobs.get_job(cursor, job_id)
+    assert job["status"] == "stopped" and not job["active"] and job["finished_at"] is not None
+    jobs.create_job(cursor, "https://b.example/", 20)          # the next indexing can start straight away

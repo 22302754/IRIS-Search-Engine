@@ -215,3 +215,24 @@ def test_suggestions_prefer_the_word_that_follows_on_the_pages(e2e_database):
         # "inverted index" is on the pages; "inverted in..." completes to "index", not to "in"-words elsewhere
         assert suggest(cursor, "an inverted in")[0] == "an inverted index"
         assert suggest(cursor, "follows li") == ["follows links"]
+
+
+def test_a_result_without_a_picture_shows_its_websites_icon(e2e_database):
+    import psycopg2
+
+    from crawler.jobs import ensure_tables, finish_site, set_site_icon
+    from indexer.build import build_index
+
+    build_index(e2e_database, force_full=True)
+    with psycopg2.connect(e2e_database) as connection, connection.cursor() as cursor:
+        ensure_tables(cursor)
+        finish_site(cursor, "wikipedia", "https://e2e.test/", 0)
+        set_site_icon(cursor, "wikipedia", "https://e2e.test/static/apple-touch/wikipedia.png")
+    web_app._ICONS["at"] = 0
+    client = web_app.app.test_client()
+    html = client.get("/results?q=inverted+index").get_data(as_text=True)
+    assert 'class="result-image result-icon"' in html
+    assert 'src="https://e2e.test/static/apple-touch/wikipedia.png"' in html
+    # a website without a recorded icon gets the place every browser looks: /favicon.ico
+    html = client.get("/results?q=blueprints").get_data(as_text=True)
+    assert 'src="https://e2e.test/favicon.ico"' in html

@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS indexed_sites (
     start_url       TEXT NOT NULL,
     max_pages       INTEGER NOT NULL,
     added_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-    last_indexed_at TIMESTAMPTZ
+    last_indexed_at TIMESTAMPTZ,
+    icon_url        TEXT
 );
 CREATE TABLE IF NOT EXISTS crawl_jobs (
     id              SERIAL PRIMARY KEY,
@@ -82,10 +83,14 @@ def ensure_tables(cursor):
     cursor.execute("SELECT to_regclass('crawl_jobs'), to_regclass('indexed_sites'), to_regclass('site_owners')")
     if None in cursor.fetchone():
         cursor.execute(SCHEMA_SQL)
-    cursor.execute("SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
-                   "AND table_name = 'crawl_jobs' AND column_name = 'owner'")
-    if cursor.fetchone() is None:                   # a crawl_jobs table made before owners existed
+    cursor.execute("SELECT table_name || '.' || column_name FROM information_schema.columns "
+                   "WHERE table_schema = current_schema() AND ((table_name = 'crawl_jobs' AND column_name = 'owner') "
+                   "OR (table_name = 'indexed_sites' AND column_name = 'icon_url'))")
+    found = {row[0] for row in cursor.fetchall()}
+    if "crawl_jobs.owner" not in found:             # a crawl_jobs table made before owners existed
         cursor.execute("ALTER TABLE crawl_jobs ADD COLUMN IF NOT EXISTS owner TEXT")
+    if "indexed_sites.icon_url" not in found:       # December 2026: the website's icon for results
+        cursor.execute("ALTER TABLE indexed_sites ADD COLUMN IF NOT EXISTS icon_url TEXT")
     _TABLES_READY.add(key)
 
 
@@ -219,6 +224,20 @@ def update_job(cursor, job_id, **fields):
                    "RETURNING stop_requested", [*fields.values(), job_id])
     row = cursor.fetchone()
     return bool(row and row[0])
+
+
+def set_site_icon(cursor, site, icon):
+    """Remember the website's icon (None: keep the one found before)."""
+    ensure_tables(cursor)
+    if icon:
+        cursor.execute("UPDATE indexed_sites SET icon_url = %s WHERE site = %s", (icon[:1000], site))
+
+
+def site_icons(cursor):
+    """site -> icon URL of every indexed website that has one."""
+    ensure_tables(cursor)
+    cursor.execute("SELECT site, icon_url FROM indexed_sites WHERE icon_url IS NOT NULL")
+    return dict(cursor.fetchall())
 
 
 def finish_site(cursor, site, url, max_pages, owner=None):

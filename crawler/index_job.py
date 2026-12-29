@@ -148,6 +148,7 @@ def crawl(job, workdir):
     tracker = QueueTracker()
     ObservedScheduler.tracker = tracker
     IrisSpider.tracker = tracker
+    IrisSpider.icons = {}
     settings = Settings()
     settings.setdict({
         "SCHEDULER": "crawler.queue_view.ObservedScheduler",
@@ -214,6 +215,10 @@ def run_job(job_id):
             cursor.execute("SELECT count(*) FROM pages WHERE site = %s", (job["site"],))
             kept = job["max_pages"] or max(cursor.fetchone()[0], 1)
             finish_site(cursor, job["site"], job["url"], kept, job.get("owner"))
+            from crawler.iris_spider import IrisSpider
+            from crawler.jobs import set_site_icon
+
+            set_site_icon(cursor, job["site"], IrisSpider.icons.get(job["site"]) or None)
         print(f"Job {job_id}: {final} ({reason}); index {result.get('mode')} in {result.get('seconds')} s.")
         try:                       # after "Done"/"Stopped" is shown: the words for suggestions while typing
             from ranker.suggest import refresh_site_words

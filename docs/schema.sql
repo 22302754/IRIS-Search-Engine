@@ -90,3 +90,13 @@ CREATE INDEX IF NOT EXISTS site_owners_site_idx ON site_owners (site);
 -- at most one active job, enforced by the database itself
 CREATE UNIQUE INDEX IF NOT EXISTS crawl_jobs_one_active ON crawl_jobs ((true))
     WHERE status IN ('queued', 'crawling', 'indexing');
+
+-- Words of each indexed website, for suggestions while typing (filled by an indexing job, ranker/suggest.py)
+CREATE TABLE IF NOT EXISTS site_words (
+    site  TEXT NOT NULL,
+    word  TEXT NOT NULL,
+    pages INTEGER NOT NULL,
+    PRIMARY KEY (site, word)
+);
+CREATE INDEX IF NOT EXISTS site_words_word_idx ON site_words (word text_pattern_ops);
+ALTER TABLE site_words ENABLE ROW LEVEL SECURITY;

@@ -309,4 +309,7 @@ def delete_site(cursor, site, owner=None):
     removed = cursor.rowcount
     cursor.execute("DELETE FROM indexed_sites WHERE site = %s", (site,))
     cursor.execute("DELETE FROM crawl_jobs WHERE site = %s", (site,))     # its crawl and queue go too
+    cursor.execute("SELECT to_regclass('site_words') IS NOT NULL")
+    if cursor.fetchone()[0]:                      # and its words for suggestions while typing
+        cursor.execute("DELETE FROM site_words WHERE site = %s", (site,))
     return removed

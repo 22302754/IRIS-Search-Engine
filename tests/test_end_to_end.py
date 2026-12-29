@@ -173,3 +173,45 @@ def test_searching_a_web_address_finds_the_page_at_it(e2e_database):
     assert "Exact address" in html and "This is a web address" in html
     # an address with no crawled page falls back to an ordinary search of its words
     assert client.get("/search?q=https://nowhere.test/crawler").get_json()["total"] == 0
+
+
+def test_suggestions_complete_the_last_word_from_the_page_text(e2e_database):
+    import psycopg2
+
+    from crawler.jobs import delete_site
+    from ranker.suggest import refresh_site_words
+
+    connection = psycopg2.connect(e2e_database)
+    connection.autocommit = True
+    with connection.cursor() as cursor:
+        for site in ("wikipedia", "flask-docs"):
+            refresh_site_words(cursor, site)
+    client = web_app.app.test_client()
+    # "postings" and "downloads" are only in the text of the pages, not in any title
+    assert client.get("/suggest?q=post").get_json()["suggestions"] == ["postings"]
+    assert client.get("/suggest?q=how+a+crawler+down").get_json()["suggestions"] == ["how a crawler downloads"]
+    assert "registers" in client.get("/suggest?q=regi").get_json()["suggestions"]
+    # small words (the, its) are not suggested, and a word in a title is not repeated
+    assert client.get("/suggest?q=inve").get_json()["suggestions"] == ["Inverted index"]
+    assert "its" not in client.get("/suggest?q=it").get_json()["suggestions"]
+    # each browser sees the words of its own websites only
+    web_app._SUGGEST_CACHE.clear()
+    with connection.cursor() as cursor:
+        from ranker.suggest import suggest
+        assert suggest(cursor, "regi", sites=["wikipedia"]) == []
+        cursor.execute("INSERT INTO site_owners (owner, site) VALUES ('me', 'flask-docs')")
+        delete_site(cursor, "flask-docs", "me")                    # a deleted website takes its words along
+        cursor.execute("SELECT count(*) FROM site_words WHERE site = 'flask-docs'")
+        assert cursor.fetchone()[0] == 0
+    connection.close()
+
+
+def test_suggestions_prefer_the_word_that_follows_on_the_pages(e2e_database):
+    import psycopg2
+
+    from ranker.suggest import suggest
+
+    with psycopg2.connect(e2e_database) as connection, connection.cursor() as cursor:
+        # "inverted index" is on the pages; "inverted in..." completes to "index", not to "in"-words elsewhere
+        assert suggest(cursor, "an inverted in")[0] == "an inverted index"
+        assert suggest(cursor, "follows li") == ["follows links"]

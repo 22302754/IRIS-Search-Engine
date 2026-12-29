@@ -169,13 +169,22 @@ class PostgresPipeline:
         spider.load_known(rows)
         spider.logger.info("PostgreSQL connected: %d pages already in the table.", len(rows))
 
+        # updated_at is the database's own time of the write (now()), not the crawl time: the incremental index
+        # reads the pages written since its last update, and a page crawled earlier but written later (waiting in
+        # a batch) must not fall before that checkpoint
+        def value(column):
+            return "now()" if column == "updated_at" else "%s"
+
+        self.insert_values = [c for c in self.insert_cols if c != "updated_at"]
+        self.update_values = [c for c in self.update_cols if c != "updated_at"]
         self.insert_sql = (f"INSERT INTO pages ({', '.join(self.insert_cols)}) "
-                           f"VALUES ({', '.join(['%s'] * len(self.insert_cols))})")
-        self.update_sql = (f"UPDATE pages SET {', '.join(c + ' = %s' for c in self.update_cols)} "
+                           f"VALUES ({', '.join(value(c) for c in self.insert_cols)})")
+        self.update_sql = (f"UPDATE pages SET {', '.join(c + ' = ' + value(c) for c in self.update_cols)} "
                            f"WHERE url = %s")
         # a page that is already there (e.g. two addresses for one page) is left as it is, like before
         self.insert_values_sql = (f"INSERT INTO pages ({', '.join(self.insert_cols)}) VALUES %s "
                                   f"ON CONFLICT (url) DO NOTHING")
+        self.insert_template = "(" + ", ".join(value(c) for c in self.insert_cols) + ")"
 
     def process_item(self, item, spider=None):
         """Pages are written in batches of BATCH (one round trip each) instead of two queries per page:
@@ -221,11 +230,12 @@ class PostgresPipeline:
                 self.deleted += cur.rowcount
             if updates:
                 execute_batch(cur, self.update_sql,
-                              [[i.get(c) for c in self.update_cols] + [i["url"]] for i in updates], page_size=100)
+                              [[i.get(c) for c in self.update_values] + [i["url"]] for i in updates], page_size=100)
                 self.updated += len(updates)
             if inserts:
                 execute_values(cur, self.insert_values_sql,
-                               [[i.get(c) for c in self.insert_cols] for i in inserts], page_size=100)
+                               [[i.get(c) for c in self.insert_values] for i in inserts],
+                               template=self.insert_template, page_size=100)
                 self.inserted += cur.rowcount if cur.rowcount >= 0 else len(inserts)
         self.conn.commit()
 

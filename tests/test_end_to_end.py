@@ -252,3 +252,52 @@ def test_a_word_on_every_page_of_the_only_website_is_found(e2e_database):
                             f"python tutorial part {i} python"))
     build_index(e2e_database, force_full=True)
     assert web_app.app.test_client().get("/search?q=python").get_json()["total"] == 3
+
+
+def test_a_page_committed_while_the_index_is_updated_is_not_missed(e2e_database):
+    """After Stop a new job may write pages while the old job still updates the index: a page whose batch
+    commits after the update read the pages must be picked up by the next update."""
+    import psycopg2
+
+    from indexer.build import build_index
+
+    build_index(e2e_database, force_full=True)
+    writer = psycopg2.connect(e2e_database)                    # another job's crawler, in the middle of a batch
+    with writer.cursor() as cursor:
+        cursor.execute("INSERT INTO pages (url, site, title, text, word_count, content_hash, updated_at) VALUES "
+                       "('https://e2e.test/late', 'late', 'Late page', 'zeppelin airship', 2, 'x', now())")
+    build_index(e2e_database)                                  # cannot see the page yet
+    writer.commit()
+    writer.close()
+    result = build_index(e2e_database)
+    assert result["changed_pages"] >= 1
+    assert web_app.app.test_client().get("/search?q=zeppelin").get_json()["total"] == 1
+
+
+def test_two_index_updates_at_once_wait_for_each_other(e2e_database):
+    import threading
+
+    import psycopg2
+
+    from indexer.build import build_index
+
+    build_index(e2e_database, force_full=True)
+    with psycopg2.connect(e2e_database) as connection, connection.cursor() as cursor:
+        for i in range(20):
+            cursor.execute("INSERT INTO pages (url, site, title, text, word_count, content_hash) VALUES "
+                           "(%s, 'many', %s, %s, 3, md5(%s))", (f"https://e2e.test/m{i}", f"M {i}",
+                                                                f"crawler page number{i}", str(i)))
+    errors = []
+    threads = [threading.Thread(target=lambda: errors.append(None) if build_index(e2e_database) else None)
+               for _ in range(3)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    with psycopg2.connect(e2e_database) as connection, connection.cursor() as cursor:
+        cursor.execute("SELECT count(*), sum(tf) FROM postings")
+        together = cursor.fetchone()
+    build_index(e2e_database, force_full=True)
+    with psycopg2.connect(e2e_database) as connection, connection.cursor() as cursor:
+        cursor.execute("SELECT count(*), sum(tf) FROM postings")
+        assert cursor.fetchone() == together                    # same index as one build from scratch

@@ -207,11 +207,15 @@ def create_job(cursor, url, max_pages, owner=None):
 
 
 def request_stop(cursor, owner=None):
-    """Stop the running job. Its clock stops now (finished_at); the crawl closes within half a second and the pages
-    it saved are still indexed. True if a job was running."""
+    """Stop the running job. It is "stopped" at once: its clock stops (finished_at) and a new indexing can start
+    straight away. The crawl closes within half a second, and the pages it saved are still added to the index by
+    the job's process in the background (indexer.build serializes index updates with a lock). True if a job was
+    running."""
     ensure_tables(cursor)
-    cursor.execute("UPDATE crawl_jobs SET stop_requested = true, finished_at = coalesce(finished_at, now()) "
-                   "WHERE status IN ('queued', 'crawling') AND owner IS NOT DISTINCT FROM %s", (owner,))
+    cursor.execute("UPDATE crawl_jobs SET stop_requested = true, "
+                   "status = CASE WHEN status = 'queued' THEN status ELSE 'stopped' END, "   # queued: closes at once
+                   "finished_at = coalesce(finished_at, now()) "
+                   "WHERE status IN ('queued', 'crawling', 'indexing') AND owner IS NOT DISTINCT FROM %s", (owner,))
     return cursor.rowcount > 0
 
 

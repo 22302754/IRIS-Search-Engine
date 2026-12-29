@@ -197,13 +197,18 @@ def run_job(job_id):
         # after the crawl everything uses ONE connection: on Render every new connection to the cloud database
         # costs about half a second, and these steps are what "Stop indexing" waits for
         connection = _connect()
+        connection.autocommit = True
         with connection.cursor() as cursor:
-            update_job(cursor, job_id, status="indexing")
+            # Stop pressed (whatever reason the crawl ended with): the job already shows "stopped" and another
+            # indexing may have started, so it must not become active again; its index update follows here
+            stopped = reason == "stopped" or get_job(cursor, job_id)["stop_requested"]
+            if not stopped:
+                update_job(cursor, job_id, status="indexing")
         result = build_index(connection=connection, vacuum=False)
-        final = "stopped" if reason == "stopped" else "done"
         connection.autocommit = True
         with connection.cursor() as cursor:
             current = get_job(cursor, job_id)
+            final = "stopped" if stopped or current["stop_requested"] else "done"   # Stop while building
             progress = dict(current["progress"] or {})
             progress["index"] = {key: result.get(key) for key in ("mode", "changed_pages", "documents", "terms",
                                                                    "postings", "seconds")}

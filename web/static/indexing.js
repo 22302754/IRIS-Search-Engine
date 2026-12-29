@@ -147,6 +147,8 @@
     var queue = progress.queue || {};
     var status = field("status");
     var stopped = job.stop_requested && job.active;          // pressed Stop: show it at once
+    // after Stop the job is "stopped" at once; its process adds the last pages to the index in the background
+    var finishing = job.status === "stopped" && !progress.index && !job.error;
     status.textContent = stopped ? "Stopped" : (STATUS[job.status] || job.status);
     status.setAttribute("data-status", stopped ? "stopped" : job.status);
     setText("site", job.site);
@@ -159,13 +161,18 @@
     setText("stage1", (progress.downloaded || 0) + " downloaded");
     setText("stage2", (progress.saved || 0) + " saved");
     setText("stage3", progress.index ? progress.index.terms + " terms · " + progress.index.postings + " postings"
-                                     : (stage === 3 ? "building…" : "after the crawl"));
+                                     : (stage === 3 ? "building…" : finishing ? "finishing in the background…"
+                                                                              : "after the crawl"));
     var ready = field("stage4");
     ready.textContent = "";
     if (stage === 5) { var go = el("a", null, "Search now"); go.href = "/search-engine"; ready.appendChild(go); }
     else { ready.textContent = "–"; }
     var message = job.pages_saved + " pages saved";
     if (stopped) { message += " · stopped; saving the pages found so far in the index…"; }
+    else if (finishing) {
+      message += " · stopped. The last pages are being added to the index in the background (a few seconds); " +
+        "you can start a new indexing now.";
+    }
     else if (job.status === "indexing") { message += " · building the index…"; }
     if (!job.active && job.pages_saved === 0 && (job.status === "done" || job.status === "stopped")) {
       message = nothingSaved(queue.first);
@@ -189,8 +196,12 @@
     field("queue_more").hidden = more <= 0;
     setText("queue_more", "+ " + more + (queue.dropped ? " more not downloaded (stopped)" : " more waiting"));
     field("done").hidden = !(job.status === "done" || job.status === "stopped");
+    finishingPolls = finishing ? finishingPolls + 1 : 0;
+    keepPolling = active || (finishing && finishingPolls < 120);   // follow the background index for 2 minutes
     return active;
   }
+
+  var keepPolling = false, finishingPolls = 0;
 
   function refresh() {
     return fetch("/indexing/status", { headers: { Accept: "application/json" } })
@@ -200,7 +211,7 @@
         var active = draw(state);
         if (lastActive && !active) { showError(""); }
         lastActive = active;
-        schedule(active);
+        schedule(keepPolling);
       })
       .catch(function () { schedule(lastActive); });
   }

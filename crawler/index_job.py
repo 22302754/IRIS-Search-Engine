@@ -215,7 +215,14 @@ def run_job(job_id):
             kept = job["max_pages"] or max(cursor.fetchone()[0], 1)
             finish_site(cursor, job["site"], job["url"], kept, job.get("owner"))
         print(f"Job {job_id}: {final} ({reason}); index {result.get('mode')} in {result.get('seconds')} s.")
-        try:                       # after "Done"/"Stopped" is shown: fresh planner statistics for fast searches
+        try:                       # after "Done"/"Stopped" is shown: the words for suggestions while typing
+            from ranker.suggest import refresh_site_words
+
+            with connection.cursor() as cursor:
+                refresh_site_words(cursor, job["site"])
+        except Exception:
+            traceback.print_exc()
+        try:                       # and fresh planner statistics for fast searches
             vacuum_index(connection=connection)
         except Exception:
             traceback.print_exc()

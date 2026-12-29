@@ -34,6 +34,33 @@
     errorBox.hidden = !message;
   }
 
+  // Why nothing was saved, from how the start address ended (queue.first: status and note)
+  var TRY = " Try another website.";
+  function nothingSaved(first) {
+    var note = first ? String(first.note || "") : "";
+    if (first && first.status === "error") {
+      if (note === "403" || note === "401") {
+        return "The website refused the crawler (HTTP " + note + "), so no page could be downloaded. " +
+          "Many big websites block crawlers that run on cloud servers; IRIS does not try to get around that." + TRY;
+      }
+      if (note === "404" || note === "410") {
+        return "The start address was not found (HTTP " + note + "). Check the address and try again.";
+      }
+      if (/^\d+$/.test(note)) {
+        return "The website answered with an error (HTTP " + note + "), so no page could be downloaded. " +
+          "Try again later, or try another website.";
+      }
+      return "The website could not be reached (" + (note || "no answer") + "). Check the address, " +
+        "or try again later.";
+    }
+    if (first && first.status === "skipped" && note === "robots.txt") {
+      return "The website's robots.txt asks crawlers not to visit this address, and IRIS respects that." + TRY;
+    }
+    return "No page was saved from this address. Its links may lead to another website (for example " +
+      "www.wikipedia.org links to en.wikipedia.org), or the page may be only a menu. Try a more specific " +
+      "address.";
+  }
+
   var ORDER = ["saved", "skipped", "error", "downloading", "waiting"];
   function queueList(list, items) {                     // the one list: finished, downloading, waiting
     list.textContent = "";
@@ -141,9 +168,7 @@
     if (stopped) { message += " · stopped; saving the pages found so far in the index…"; }
     else if (job.status === "indexing") { message += " · building the index…"; }
     if (!job.active && job.pages_saved === 0 && (job.status === "done" || job.status === "stopped")) {
-      message = "No page was saved from this address. Its links may lead to another website (for example " +
-        "www.wikipedia.org links to en.wikipedia.org), or the page may be only a menu. Try a more specific " +
-        "address, such as https://en.wikipedia.org/wiki/Web_crawler";
+      message = nothingSaved(queue.first);
     }
     if ((job.status === "done" || job.status === "stopped") && progress.index) {
       message += " · index: " + progress.index.terms + " terms, " + progress.index.postings + " postings";

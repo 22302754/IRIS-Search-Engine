@@ -43,6 +43,7 @@ class QueueTracker:
         self.counts = Counter()           # saved / skipped / error
         self.dropped = 0                  # links still waiting when Stop indexing was pressed
         self.drop_note = ""
+        self.first = None                 # how the start address ended: the Indexing page explains a failed start
 
     def added(self, key, url, depth):
         self.pending[key] = (depth, next(self._order), url)
@@ -66,6 +67,8 @@ class QueueTracker:
         if entry is None:
             entry = {"number": None, "url": url, "depth": None}
         entry = dict(entry, status=status, note=note)
+        if entry["number"] == 1 and self.first is None:
+            self.first = {"url": url, "status": status, "note": note}
         self.counts[status] += 1
         self.done.appendleft(entry)
 
@@ -85,6 +88,7 @@ class QueueTracker:
         return {
             "size": left,
             "dropped": self.dropped,
+            "first": self.first,
             "next": [{"position": i + 1, "url": url, "depth": depth} for i, (depth, _, url) in enumerate(waiting)],
             "recent": list(self.recent),
             "items": self.items(shown),

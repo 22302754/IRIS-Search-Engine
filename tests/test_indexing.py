@@ -470,3 +470,17 @@ def test_the_indexing_page_links_to_search_instead_of_to_itself(monkeypatch):
     assert 'href="/search-engine"' in nav and ">Search</a>" in nav and ">Indexing</a>" not in nav
     other = client.get("/history").get_data(as_text=True).split('aria-label="IRIS pages"')[1].split("</nav>")[0]
     assert ">Indexing</a>" in other
+
+
+def test_the_queue_remembers_how_the_start_address_ended():
+    queue = QueueTracker()
+    queue.added(1, "https://www.w3schools.com/", 0)
+    queue.taken(1, "https://www.w3schools.com/", 0)
+    assert queue.snapshot()["first"] is None
+    queue.finish("https://www.w3schools.com/", "error", "403")
+    assert queue.snapshot()["first"] == {"url": "https://www.w3schools.com/", "status": "error", "note": "403"}
+
+
+def test_the_indexing_page_explains_a_refused_start_address():
+    script = (ROOT / "web" / "static" / "indexing.js").read_text(encoding="utf-8")
+    assert "The website refused the crawler (HTTP " in script and "nothingSaved(queue.first)" in script

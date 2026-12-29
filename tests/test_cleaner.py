@@ -179,3 +179,18 @@ def test_page_without_pictures_has_an_empty_image_url():
     from crawler.cleaner import extract_page
 
     assert extract_page("<html><body><main>" + WORDS + "</main></body></html>", "https://x.test/")["image_url"] == ""
+
+
+def test_the_website_icon_prefers_a_big_touch_icon():
+    from crawler.cleaner import favicon_url, site_icon
+
+    html = ('<html><head><link rel="icon" href="/favicon.ico">'
+            '<link rel="icon" sizes="32x32" href="/icon-32.png">'
+            '<link rel="apple-touch-icon" href="/static/apple-touch/wikipedia.png"></head><body></body></html>')
+    assert site_icon(html, "https://en.wikipedia.org/wiki/Web_crawler") == \
+        "https://en.wikipedia.org/static/apple-touch/wikipedia.png"
+    assert site_icon('<link rel="shortcut icon" href="img/fav.png">', "https://a.example/docs/") == \
+        "https://a.example/docs/img/fav.png"
+    assert site_icon("<html><head></head><body>no icon</body></html>", "https://a.example/") == ""
+    assert favicon_url("https://docs.python.org/3/tutorial/") == "https://docs.python.org/favicon.ico"
+    assert favicon_url("mailto:x@y") == ""

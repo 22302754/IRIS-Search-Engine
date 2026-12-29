@@ -196,6 +196,7 @@ class IrisSpider(scrapy.Spider):
         self.started = time.time()
 
     tracker = None                       # the Indexing page's queue view (crawler.queue_view), set by index_job
+    icons = {}                           # site -> its icon (shown next to results without a picture)
 
     def mark(self, request_url, status, note=""):
         """Tell the queue view how the download of request_url ended: saved, skipped or error."""
@@ -286,6 +287,10 @@ class IrisSpider(scrapy.Spider):
             return
 
         html = page_html(response)
+        if html is not None and site not in self.icons:     # the website's icon, read from its first page
+            from crawler.cleaner import site_icon
+
+            self.icons[site] = site_icon(html, response.url)
         if html is None:
             self.mark(asked, "skipped", "not HTML")
             self.skipped["not_html"] += 1

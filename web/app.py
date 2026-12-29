@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
@@ -14,6 +15,8 @@ from urllib.parse import quote_plus
 from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, request
 from markupsafe import Markup, escape
+
+from crawler.cleaner import favicon_url
 
 load_dotenv()
 
@@ -206,6 +209,7 @@ def _run_search(connection, query, page, site=""):
         total, found = search_page(connection, query, page, PER_PAGE, site or None, sites)
 
     page_results, pages = [], {}
+    icons = _site_icons(connection) if any(not r.get("image_url") for r in found) else {}
     for r in found:
         text = r["text_part"]
         if r["part_is_cut"]:                      # the part starts inside the page: drop the cut first word
@@ -216,8 +220,26 @@ def _run_search(connection, query, page, site=""):
         page_results.append((r["id"], r["score"]))
         pages[r["id"]] = {"id": r["id"], "title": r["title"], "url": r["url"], "snippet": snippet,
                           "site": r["site"], "matched_terms": r["matched_terms"], "image": r.get("image_url"),
+                          "icon": None if r.get("image_url") else (icons.get(r["site"]) or favicon_url(r["url"])),
                           "match": r.get("match", "words")}
     return total, page, total_pages, page_results, pages
+
+
+_ICONS = {"at": 0.0, "icons": {}}
+
+
+def _site_icons(connection):
+    """site -> icon of the indexed websites (read at most once a minute)."""
+    if time.time() - _ICONS["at"] > 60:
+        try:
+            from crawler.jobs import site_icons
+
+            with connection.cursor() as cursor:
+                _ICONS.update(at=time.time(), icons=site_icons(cursor))
+        except Exception:                       # an icon is never worth a failed search
+            connection.rollback()
+            _ICONS.update(at=time.time(), icons={})
+    return _ICONS["icons"]
 
 
 def _with_connection(work):

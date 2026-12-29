@@ -60,7 +60,8 @@ CREATE TABLE IF NOT EXISTS indexed_sites (
     start_url       TEXT NOT NULL,
     max_pages       INTEGER NOT NULL,
     added_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-    last_indexed_at TIMESTAMPTZ
+    last_indexed_at TIMESTAMPTZ,
+    icon_url        TEXT            -- the website's icon, shown next to a result without a picture
 );
 CREATE TABLE IF NOT EXISTS crawl_jobs (
     id              SERIAL PRIMARY KEY,

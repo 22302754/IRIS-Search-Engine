@@ -269,3 +269,40 @@ def extract_page(html, url, min_words=MIN_WORDS):
         "emphasis": emphasis,
         "image_url": (image or picture)[:1000],
     }
+
+
+# The website's own icon (shown next to a result that has no picture). A big touch icon looks best, then the
+# largest declared icon; /favicon.ico is the fallback every browser uses.
+_ICON_RELS = ("apple-touch-icon", "apple-touch-icon-precomposed", "icon", "shortcut icon")
+
+
+def site_icon(html, url):
+    """Absolute URL of the website's icon declared in this page ("" if the page declares none)."""
+    try:
+        doc = lxml.html.fromstring(html)
+    except (ValueError, lxml.etree.ParserError):
+        return ""
+    best, best_rank = "", None
+    for link in doc.xpath("//link[@rel][@href]"):
+        rel = " ".join((link.get("rel") or "").lower().split())
+        if rel not in _ICON_RELS:
+            continue
+        href = urljoin(url, (link.get("href") or "").strip())
+        if not href.startswith(("http://", "https://")) or len(href) > 1000:
+            continue
+        sizes = [int(n) for n in re.findall(r"(\d+)x\d+", link.get("sizes") or "")]
+        size = max(sizes) if sizes else (180 if rel.startswith("apple") else 32)
+        if "any" in (link.get("sizes") or "") or href.lower().endswith(".svg"):
+            size = max(size, 120)                       # a drawing scales to any size
+        rank = (size, rel.startswith("apple"))
+        if best_rank is None or rank > best_rank:
+            best, best_rank = href, rank
+    return best
+
+
+def favicon_url(page_url):
+    """Where every browser looks for a website's icon when the page declares none."""
+    parts = urlsplit(page_url or "")
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        return ""
+    return f"{parts.scheme}://{parts.netloc}/favicon.ico"

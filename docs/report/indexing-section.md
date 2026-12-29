@@ -10,7 +10,7 @@ Porter stemming rules.
 
 For a collection of `N` pages, the indexer stores a document frequency `df(t)`
 for each term and a term frequency `tf(t,d)` for each page. The ranker uses the
-weight `tf(t,d) * log(N / df(t))` and cosine similarity. `page_norms` stores
+weight `tf(t,d) * ln(1 + N / df(t))` and cosine similarity. `page_norms` stores
 the denominator for each document vector.
 
 The first `python -m indexer.build` run creates the complete index; later runs are

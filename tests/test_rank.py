@@ -8,29 +8,29 @@ Every test runs twice:
                  hide any real tables of the same name, so the real index is never read or changed.
                  Still, prefer a local test database over the shared one.
 
-Hand-calculated example (weights as in the indexer: w = tf * ln(N / df), score = cosine)
----------------------------------------------------------------------------------------
+Hand-calculated example (weights as in the indexer: w = tf * ln(1 + N / df), score = cosine)
+-------------------------------------------------------------------------------------------
     page 1: "web crawler web"   -> web:2  crawler:1
     page 2: "web index"         -> web:1  index:1
     page 3: "index rank rank"   -> index:1  rank:2
 
     N = 3 pages.  df: web 2, index 2, crawler 1, rank 1
-    idf(web) = idf(index) = ln(3/2) = a = 0.405465
-    idf(crawler) = idf(rank) = ln(3/1) = b = 1.098612
+    idf(web) = idf(index) = ln(1 + 3/2) = a = 0.916291
+    idf(crawler) = idf(rank) = ln(1 + 3/1) = b = 1.386294
 
-    |page 1| = sqrt((2a)^2 + b^2) = 1.365488
-    |page 2| = sqrt(a^2 + a^2)    = 0.573414
-    |page 3| = sqrt(a^2 + (2b)^2) = 2.234323
+    |page 1| = sqrt((2a)^2 + b^2) = 2.297861
+    |page 2| = sqrt(a^2 + a^2)    = 1.295831
+    |page 3| = sqrt(a^2 + (2b)^2) = 2.920075
 
-    Query "web crawler":   q = (web: a, crawler: b),  |q| = sqrt(a^2 + b^2) = 1.171047
-        page 1: (2a*a + b*b) / (1.365488 * 1.171047) = 1.535753 / 1.599050 = 0.960416
-        page 2: (a*a)        / (0.573414 * 1.171047) = 0.164402 / 0.671495 = 0.244830
+    Query "web crawler":   q = (web: a, crawler: b),  |q| = sqrt(a^2 + b^2) = 1.661746
+        page 1: (2a*a + b*b) / (2.297861 * 1.661746) = 3.600989 / 3.818463 = 0.943047
+        page 2: (a*a)        / (1.295831 * 1.661746) = 0.839589 / 2.153342 = 0.389900
         page 3: no query word -> not returned
         order: 1, 2
 
-    Query "ranking index": "ranking" is stemmed to "rank"; q = (rank: b, index: a), |q| = 1.171047
-        page 3: (2b*b + a*a) / (2.234323 * 1.171047) = 2.578300 / 2.616497 = 0.985402
-        page 2: (a*a)        / (0.573414 * 1.171047) = 0.244830
+    Query "ranking index": "ranking" is stemmed to "rank"; q = (rank: b, index: a), |q| = 1.661746
+        page 3: (2b*b + a*a) / (2.920075 * 1.661746) = 4.683213 / 4.852424 = 0.965129
+        page 2: (a*a)        / (1.295831 * 1.661746) = 0.389900
         order: 3, 2
 """
 import math
@@ -43,8 +43,8 @@ from ranker.rank import rank
 
 DOCS = [(1, "web crawler web"), (2, "web index"), (3, "index rank rank")]
 
-A = math.log(3 / 2)          # idf of web and index
-B = math.log(3)              # idf of crawler and rank
+A = math.log(1 + 3 / 2)      # idf of web and index
+B = math.log(1 + 3)          # idf of crawler and rank
 NORM_1 = math.sqrt((2 * A) ** 2 + B ** 2)
 NORM_2 = math.sqrt(A ** 2 + A ** 2)
 NORM_3 = math.sqrt(A ** 2 + (2 * B) ** 2)
@@ -150,9 +150,9 @@ def db(request):
 def test_index_matches_the_hand_calculation():
     _, document_frequencies, norms = _prepare_index(DOCS)
     assert document_frequencies == {"web": 2, "crawler": 1, "index": 2, "rank": 1}
-    assert norms[1] == pytest.approx(1.365488, abs=1e-6)
-    assert norms[2] == pytest.approx(0.573414, abs=1e-6)
-    assert norms[3] == pytest.approx(2.234323, abs=1e-6)
+    assert norms[1] == pytest.approx(2.297861, abs=1e-6)
+    assert norms[2] == pytest.approx(1.295831, abs=1e-6)
+    assert norms[3] == pytest.approx(2.920075, abs=1e-6)
 
 
 def test_query_web_crawler_exact_scores_and_order(db):
@@ -161,8 +161,8 @@ def test_query_web_crawler_exact_scores_and_order(db):
     assert [page_id for page_id, _ in results] == [1, 2]          # page 3 has no query word
     assert results[0][1] == pytest.approx((2 * A * A + B * B) / (NORM_1 * Q_NORM))
     assert results[1][1] == pytest.approx((A * A) / (NORM_2 * Q_NORM))
-    assert results[0][1] == pytest.approx(0.960416, abs=1e-6)     # the hand-worked values
-    assert results[1][1] == pytest.approx(0.244830, abs=1e-6)
+    assert results[0][1] == pytest.approx(0.943047, abs=1e-6)     # the hand-worked values
+    assert results[1][1] == pytest.approx(0.389900, abs=1e-6)
 
 
 def test_query_ranking_index_exact_scores_and_order(db):
@@ -171,8 +171,8 @@ def test_query_ranking_index_exact_scores_and_order(db):
     assert [page_id for page_id, _ in results] == [3, 2]
     assert results[0][1] == pytest.approx((2 * B * B + A * A) / (NORM_3 * Q_NORM))
     assert results[1][1] == pytest.approx((A * A) / (NORM_2 * Q_NORM))
-    assert results[0][1] == pytest.approx(0.985402, abs=1e-6)
-    assert results[1][1] == pytest.approx(0.244830, abs=1e-6)
+    assert results[0][1] == pytest.approx(0.965129, abs=1e-6)
+    assert results[1][1] == pytest.approx(0.389900, abs=1e-6)
 
 
 def test_results_follow_the_contract(db):
@@ -214,3 +214,11 @@ def test_unknown_word_skips_the_scoring_query():
     conn = MemoryConnection(DOCS)
     assert rank("zebra", connection=conn) == []
     assert not any("JOIN postings" in sql for sql in conn.statements)
+
+
+def test_a_word_on_every_page_still_finds_the_pages():
+    # with idf = ln(N / df) a word on all pages weighed 0 and "python" on a Python-only site found nothing;
+    # ln(1 + N / df) keeps it above zero
+    db = MemoryConnection([(1, "python list python"), (2, "python dictionary")])
+    results = rank("python", connection=db)
+    assert [pid for pid, _ in results] == [1, 2] and all(score > 0 for _, score in results)

@@ -43,7 +43,7 @@ def _rank_with_connection(query_frequencies, k, connection):
             (list(query_frequencies),),
         )
         term_weights = {
-            term_id: (math.log(document_count / document_frequency), query_frequencies[term])
+            term_id: (math.log(1 + document_count / document_frequency), query_frequencies[term])
             for term_id, term, document_frequency in cursor.fetchall()
             if document_frequency > 0
         }

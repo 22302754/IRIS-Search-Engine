@@ -69,7 +69,7 @@
       <section class="explain-block">
         <h2>2. Weight of each term</h2>
         <p>The collection has <b>N = {{ "{:,}".format(data.n_pages) }}</b> pages. A term in few pages is more useful:
-          <code>idf = ln(N / df)</code>. Its weight is <code>w = tf × idf</code>, in the query and in the page.</p>
+          <code>idf = ln(1 + N / df)</code>. Its weight is <code>w = tf × idf</code>, in the query and in the page.</p>
         <div class="table-wrap">
           <table class="explain-table">
             <thead>

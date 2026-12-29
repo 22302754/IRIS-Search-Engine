@@ -67,7 +67,7 @@ The names, table columns and JSON formats that connect the modules are fixed in
 
 ## Searching
 
-**Score** = cosine similarity (TF-IDF) + 0.1 × query words in the title + 0.05 × query words the page writes in bold,
+**Score** = cosine similarity (TF-IDF, with idf = ln(1 + N / df), so a word found on every page still counts) + 0.1 × query words in the title + 0.05 × query words the page writes in bold,
 italic, underline or a sub-heading + 0.05 × query words in the page's web address; × 0.5 for navigation pages
 (tables of contents, release notes, documentation front pages).
 
@@ -148,7 +148,7 @@ change on the judged results.
 | `GET /search` JSON API, *Look up a page in the index* | Hani | ✅ |
 | Search and results pages, history, suggestions, *How was this ranked?*, explanation pages | Elpi, Team | ✅ |
 | Ask IRIS assistant, Did you mean, exact-phrase search | Team | ✅ |
-| Tests on every pull request (GitHub Actions) | Elpi | ✅ 303 tests ([testing](docs/report/testing-section.md)) |
+| Tests on every pull request (GitHub Actions) | Elpi | ✅ 305 tests ([testing](docs/report/testing-section.md)) |
 
 ## Roadmap
 
@@ -175,7 +175,7 @@ IRIS-Search-Engine/
 ├── ranker/             ranking, search, ranking details, assistant (answer.py), spelling, evaluation tools
 ├── web/                Flask app: welcome, indexing, search, results, history, explanation pages, assistant, APIs
 ├── infra/              backup, restore, data-quality check, smoke test
-├── tests/              303 pytest tests
+├── tests/              305 pytest tests
 ├── docs/               requirements, contracts, schema, test queries, meeting notes, report sections
 ├── .github/workflows/  tests on every pull request · twice-weekly re-index
 ├── render.yaml         hosting settings for Render

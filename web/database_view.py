@@ -94,7 +94,7 @@ def page_example(cursor, page_id):
                    "WHERE p.page_id = %s ORDER BY p.tf DESC, t.term LIMIT %s", (pid, EXAMPLE_TERMS))
     terms = []
     for term_id, term, df, tf, emph in cursor.fetchall():
-        idf = math.log(n_pages / df) if df else 0.0
+        idf = math.log(1 + n_pages / df) if df else 0.0
         terms.append({"term_id": term_id, "term": term, "df": df, "tf": tf, "emph": emph, "idf": idf, "weight": tf * idf})
     cursor.execute("SELECT count(*) FROM postings WHERE page_id = %s", (pid,))
     distinct_terms = cursor.fetchone()[0]

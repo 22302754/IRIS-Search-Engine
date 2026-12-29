@@ -26,8 +26,8 @@ def test_prepare_index_calculates_term_frequencies_and_document_frequencies():
     assert term_frequencies[2] == {"blue": 1, "green": 1}
     assert term_frequencies[3] == {}
     assert document_frequencies == {"red": 1, "blue": 2, "green": 1}
-    assert norms[1] == math.sqrt((2 * math.log(3)) ** 2 + math.log(1.5) ** 2)
-    assert norms[2] == math.sqrt(math.log(1.5) ** 2 + math.log(3) ** 2)
+    assert norms[1] == math.sqrt((2 * math.log(1 + 3)) ** 2 + math.log(1 + 1.5) ** 2)
+    assert norms[2] == math.sqrt(math.log(1 + 1.5) ** 2 + math.log(1 + 3) ** 2)
     assert norms[3] == 0
 
 

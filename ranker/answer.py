@@ -36,7 +36,7 @@ MIN_CHARS, MAX_CHARS = 40, 420
 _PAGES_SQL = """
 WITH q(term, qtf) AS (SELECT * FROM unnest(%(terms)s::text[], %(qtfs)s::int[])),
      n AS (SELECT count(*)::float8 AS n FROM pages),
-     qt AS (SELECT t.id, t.term, q.qtf, ln(n.n / t.doc_freq) AS idf
+     qt AS (SELECT t.id, t.term, q.qtf, ln(1 + n.n / t.doc_freq) AS idf
             FROM q JOIN terms AS t ON t.term = q.term CROSS JOIN n
             WHERE t.doc_freq > 0),
      qn AS (SELECT sqrt(sum((qtf * idf) ^ 2)) AS norm FROM qt),
@@ -55,7 +55,7 @@ WHERE pn.norm > 0 AND qn.norm > 0
 """
 
 _IDF_SQL = """
-SELECT t.term, ln((SELECT count(*)::float8 FROM pages) / t.doc_freq)
+SELECT t.term, ln(1 + (SELECT count(*)::float8 FROM pages) / t.doc_freq)
 FROM terms AS t WHERE t.term = ANY(%s) AND t.doc_freq > 0
 """
 

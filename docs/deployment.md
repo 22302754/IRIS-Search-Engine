@@ -5,7 +5,7 @@ Owner: Mohammed (Crawler & Infrastructure)
 | Part | Where | How it is updated |
 | --- | --- | --- |
 | Database | Supabase, Frankfurt ([cloud-database.md](cloud-database.md)) | Weekly crawl + indexer |
-| Web app (Flask) | Render, free plan, Frankfurt | Every merge into `main` is deployed automatically |
+| Web app (Flask) | Render, Starter plan (always on), Frankfurt; domain **iris-engine.com** through Cloudflare | Every merge into `main` is deployed automatically |
 | Weekly crawl | GitHub Actions, Mondays and Thursdays 02:00 UTC | `.github/workflows/weekly-crawl.yml` |
 | Backups | Before every weekly crawl, kept 30 days as a workflow artifact | `python3 -m infra.backup_db` |
 
@@ -16,15 +16,32 @@ The repository already contains `render.yaml`, so Render reads the settings from
 1. Sign in at render.com with GitHub.
 2. **New → Blueprint**, choose the `IRIS-Search-Engine` repository, then **Apply**.
 3. When asked for `DATABASE_URL`, paste the Supabase session pooler string (the same line as in `.env`, without `DATABASE_URL=`).
-4. Wait for the first build (3–5 minutes). Our app: https://iris-search-re83.onrender.com .
+4. Wait for the first build (3–5 minutes). Our app: https://iris-engine.com (Render's own address
+   https://iris-search-re83.onrender.com keeps working too).
 5. Share the URL with the team and put it in the README.
 
 Notes
 
-- The free plan sleeps after 15 minutes without visitors; the first request then takes about a minute.
-  **Open the URL a few minutes before a demo.**
+- Since December 2026 the service runs on the Starter plan, so it no longer sleeps (on the free plan it slept after
+  15 minutes without visitors and the first request then took about a minute).
 - Start command: `gunicorn web.app:app --bind 0.0.0.0:$PORT --workers 2 --timeout 60`.
 - Logs: Render dashboard → `iris-search` → **Logs**.
+
+
+### Custom domain: iris-engine.com
+
+The domain was bought from Cloudflare Registrar, so its DNS is managed in the same Cloudflare account.
+
+1. Render: **Settings → Custom Domains → Add Custom Domain**, once for `iris-engine.com` and once for
+   `www.iris-engine.com`. Render shows the address to point them to (`iris-search-re83.onrender.com`).
+2. Cloudflare: **DNS → Records**, two `CNAME` records, `@` and `www`, both to that address, first as
+   **DNS only** (grey cloud) so Render can check the domain and issue the HTTPS certificate. Old `A` / `AAAA`
+   records for `@` or `www` are removed.
+3. Render: **Verify** each domain and wait for *Certificate Issued*.
+4. Cloudflare: **SSL/TLS → Full (strict)**, then switch both records to **Proxied** (orange cloud), so visitors go
+   through Cloudflare (protection, cached static files).
+5. A computer that tried the domain before it worked may keep "not found" for a while: change its DNS to
+   `1.1.1.1` / `8.8.8.8` and flush the cache (macOS: `sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder`).
 
 ## 2. Weekly crawl on GitHub Actions
 
@@ -51,7 +68,7 @@ is given, and it checks the row counts against the backup before committing.
 
 ```bash
 python3 -m infra.check_quality                     # -> docs/data-quality.md
-python3 -m infra.smoke_test --base-url https://iris-search-re83.onrender.com --out docs/smoke-test.md
+python3 -m infra.smoke_test --base-url https://iris-engine.com --out docs/smoke-test.md
 ```
 
 The smoke test sends the 20 test queries (from `docs/test-queries.md` when it exists) and reports the response

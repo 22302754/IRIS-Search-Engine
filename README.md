@@ -8,7 +8,7 @@ you watch its crawl queue live, **indexes** the text into an inverted index, and
 the results with TF-IDF and cosine similarity and showing why each result is where it is. A chat assistant answers
 questions with sentences from the indexed pages.
 
-**Live website: https://iris-search-re83.onrender.com**
+**Live website: https://iris-engine.com**
 
 Supervisor: **Asst. Prof. Dr. Tolga Yırtıcı** · Term: 2026/2027 Fall
 
@@ -56,13 +56,13 @@ The names, table columns and JSON formats that connect the modules are fixed in
 | Page | What it shows |
 | --- | --- |
 | Welcome (`/`) | **Index with IRIS** (Start indexing) above **Search with IRIS** (Start searching) |
-| [Indexing](https://iris-search-re83.onrender.com/indexing) (`/indexing`) | Type a website's address and press **Start indexing** (no page limit). The four stages of indexing, live. Live progress: pages in the queue, downloaded, saved, duplicate links skipped, pages blocked by robots.txt, errors. The **crawl queue** as one list: every link keeps its number from when it entered the queue, and its status changes in place — waiting → downloading → saved, skipped (with the reason: robots.txt, copy of another page, stopped …) or error (404, time-out) — with a count for each status. Links are taken breadth-first, then first-in-first-out. **Stop indexing** stops at once (a new indexing can start straight away); the pages saved until then are added to the index in the background. The indexed websites can be searched, re-indexed or deleted (deleting also removes their crawl from the page) |
+| [Indexing](https://iris-engine.com/indexing) (`/indexing`) | Type a website's address and press **Start indexing** (no page limit). The four stages of indexing, live. Live progress: pages in the queue, downloaded, saved, duplicate links skipped, pages blocked by robots.txt, errors. The **crawl queue** as one list: every link keeps its number from when it entered the queue, and its status changes in place — waiting → downloading → saved, skipped (with the reason: robots.txt, copy of another page, stopped …) or error (404, time-out) — with a count for each status. Links are taken breadth-first, then first-in-first-out. **Stop indexing** stops at once (a new indexing can start straight away); the pages saved until then are added to the index in the background. The indexed websites can be searched, re-indexed or deleted (deleting also removes their crawl from the page) |
 | Search (`/search-engine`) | A simple start page like Google: the IRIS search box with recent searches and suggestions while typing — page titles first, then the last word completed from the words on your indexed pages (`french pr` → `french press`) |
 | Results (`/results`) | Up to 10 results per page with the query words in bold, and a picture when the page has one — otherwise the website's own icon (read from the page's `apple-touch-icon` / `icon` while crawling, else `/favicon.ico`) |
 | *How was this ranked?* (`/explain`) | TF, DF, IDF, cosine similarity and every bonus behind one result's score |
-| [Search history](https://iris-search-re83.onrender.com/history) | Every search made in this browser; click one to see its results again. Kept only in the browser |
-| [How results are sorted](https://iris-search-re83.onrender.com/how-it-works) | Crawl → index → rank, the score formula, and *Look up a page in the index*: enter an address and see step by step whether IRIS has indexed it |
-| [How we store information](https://iris-search-re83.onrender.com/database) | The database tables and one real page, table by table, from its text to its postings |
+| [Search history](https://iris-engine.com/history) | Every search made in this browser; click one to see its results again. Kept only in the browser |
+| [How results are sorted](https://iris-engine.com/how-it-works) | Crawl → index → rank, the score formula, and *Look up a page in the index*: enter an address and see step by step whether IRIS has indexed it |
+| [How we store information](https://iris-engine.com/database) | The database tables and one real page, table by table, from its text to its postings |
 | **Ask IRIS** (floating button, bottom right of every page) | A chat assistant: ask a question in plain words, get the best sentences from the websites you indexed (only yours; on one website's search page, only that website), with a link to each page. Its greeting names your websites; with none indexed it points to the Indexing page. The conversation stays open while you move between pages |
 
 ## Searching
@@ -144,7 +144,7 @@ change on the judged results.
 | Crawler – cleaning, duplicates, incremental re-crawl, pictures, bold / italic / underline words | Mohammed | ✅ |
 | Indexing page – index any website from its address, live crawl queue, Stop indexing, re-index, delete | Mohammed | ✅ |
 | Shared database (Supabase PostgreSQL, Frankfurt), backups, data-quality check, weekly re-index | Mohammed | ✅ ([deployment](docs/deployment.md)) |
-| Public website (Render) | Mohammed | ✅ [iris-search-re83.onrender.com](https://iris-search-re83.onrender.com) |
+| Public website (Render, domain iris-engine.com through Cloudflare) | Mohammed | ✅ [iris-engine.com](https://iris-engine.com) |
 | `preprocess(text)` – tokens, stop words, Porter stemming, Turkish-letter folding | Yazen | ✅ |
 | Ranking – TF-IDF + cosine, title / formatting / address bonuses, navigation pages lower | Yazen | ✅ |
 | Evaluation – judging sheets, judge agreement (Cohen's kappa), replay tool | Yazen, Hani | ✅ ([evaluation](docs/report/evaluation-section.md)) |

@@ -36,9 +36,11 @@ access.
 The Flask application is deployed on Render from a `render.yaml` blueprint kept in the repository. Render builds the
 application from `requirements.txt` and starts it with Gunicorn using two worker processes; every merge into `main`
 is deployed automatically, so the live site always matches the reviewed code. The database connection string is
-entered as a secret in the Render dashboard. The free plan stops the service after 15 minutes without traffic and
-the next request takes about a minute to start it again, which is acceptable for a student project as long as the
-site is opened shortly before a demonstration. Public URL: **https://iris-search-re83.onrender.com**.
+entered as a secret in the Render dashboard. During development the free plan stopped the service after 15 minutes without traffic, and the next request took
+about a minute to start it again; for the final version the service runs on Render's Starter plan, which stays on.
+The public address is the project's own domain, **https://iris-engine.com**, registered with Cloudflare: its DNS
+points to the Render service, and Cloudflare's proxy sits in front of it, providing HTTPS, protection against abusive
+traffic and caching of the static files.
 
 ## Scheduled Re-crawl
 

@@ -79,7 +79,7 @@ def test_explain_gives_the_same_score_as_rank(db):
         details = explain(cur, "web crawler", 1)
         assert details["cosine"] == pytest.approx(scores[1])
         assert details["title_bonus"] == 0 and details["score"] == details["cosine"]   # title "Page 1"
-        assert details["score"] == pytest.approx(0.960416, abs=1e-6)       # hand calculation in test_rank.py
+        assert details["score"] == pytest.approx(0.943047, abs=1e-6)       # hand calculation in test_rank.py
         assert {row["term"]: row["page_tf"] for row in details["terms"]} == {"web": 2, "crawler": 1}
         assert details["all_terms_present"]
         assert explain(cur, "web crawler", 999) is None

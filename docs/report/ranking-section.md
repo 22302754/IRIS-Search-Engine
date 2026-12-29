@@ -15,7 +15,7 @@ every score can be checked by hand.
 Each page and each query is represented as a vector with one dimension per term. The weight of term *t* in
 page *d* is
 
-$$w_{t,d} = \mathrm{tf}_{t,d} \times \ln\frac{N}{\mathrm{df}_t}$$
+$$w_{t,d} = \mathrm{tf}_{t,d} \times \ln\left(1 + \frac{N}{\mathrm{df}_t}\right)$$
 
 where
 
@@ -24,8 +24,11 @@ where
 - $N$ is the number of pages in the collection (`SELECT COUNT(*) FROM pages`).
 
 The first factor rewards pages that use a query word often. The second factor, the inverse document
-frequency (IDF), rewards rare words: a word found on every page has $\ln(N/N) = 0$ and does not affect the
-ranking, while a word found on one page out of 3,769 has $\ln 3769 \approx 8.2$. The query is weighted the same
+frequency (IDF), rewards rare words: a word found on every page has the smallest weight, $\ln(1 + N/N) = \ln 2
+\approx 0.69$, while a word found on one page out of 3,769 has $\ln 3770 \approx 8.2$. The $1 +$ is the usual
+smoothed form of IDF: with the plain $\ln(N/\mathrm{df})$ a word on every page weighs 0, so on a collection of one
+website (all pages about Python) the query *python* found nothing. With it, such a word still finds the pages,
+and rare words still count most. The query is weighted the same
 way, with $\mathrm{tf}_{t,q}$ = the number of times *t* occurs in the query.
 
 ## Cosine Similarity
@@ -70,32 +73,32 @@ Three small pages, already pre-processed:
 | 2 | web index | web 1, index 1 |
 | 3 | index rank rank | index 1, rank 2 |
 
-With $N = 3$: *web* and *index* each occur in 2 pages, so their IDF is $a = \ln(3/2) = 0.405465$. *crawler* and
-*rank* each occur in 1 page, so their IDF is $b = \ln 3 = 1.098612$.
+With $N = 3$: *web* and *index* each occur in 2 pages, so their IDF is $a = \ln(1 + 3/2) = 0.916291$. *crawler* and
+*rank* each occur in 1 page, so their IDF is $b = \ln(1 + 3) = 1.386294$.
 
 Page lengths:
 
 | Page | Weights | Length |
 | --- | --- | ---: |
-| 1 | web $2a$, crawler $b$ | $\sqrt{(2a)^2 + b^2} = 1.365488$ |
-| 2 | web $a$, index $a$ | $\sqrt{a^2 + a^2} = 0.573414$ |
-| 3 | index $a$, rank $2b$ | $\sqrt{a^2 + (2b)^2} = 2.234323$ |
+| 1 | web $2a$, crawler $b$ | $\sqrt{(2a)^2 + b^2} = 2.297861$ |
+| 2 | web $a$, index $a$ | $\sqrt{a^2 + a^2} = 1.295831$ |
+| 3 | index $a$, rank $2b$ | $\sqrt{a^2 + (2b)^2} = 2.920075$ |
 
-**Query "web crawler".** The query vector is (web $a$, crawler $b$), with length $\sqrt{a^2 + b^2} = 1.171047$.
+**Query "web crawler".** The query vector is (web $a$, crawler $b$), with length $\sqrt{a^2 + b^2} = 1.661746$.
 
 | Page | Dot product | Score |
 | --- | --- | ---: |
-| 1 | $2a \cdot a + b \cdot b = 1.535753$ | $1.535753 / (1.365488 \times 1.171047) = \mathbf{0.960416}$ |
-| 2 | $a \cdot a = 0.164402$ | $0.164402 / (0.573414 \times 1.171047) = 0.244830$ |
+| 1 | $2a \cdot a + b \cdot b = 3.600989$ | $3.600989 / (2.297861 \times 1.661746) = \mathbf{0.943047}$ |
+| 2 | $a \cdot a = 0.839589$ | $0.839589 / (1.295831 \times 1.661746) = 0.389900$ |
 | 3 | no common term | not returned |
 
 **Query "ranking index".** Pre-processing turns *ranking* into *rank*. The query vector is (rank $b$, index $a$),
-with length 1.171047.
+with length 1.661746.
 
 | Page | Dot product | Score |
 | --- | --- | ---: |
-| 3 | $2b \cdot b + a \cdot a = 2.578300$ | $2.578300 / (2.234323 \times 1.171047) = \mathbf{0.985402}$ |
-| 2 | $a \cdot a = 0.164402$ | 0.244830 |
+| 3 | $2b \cdot b + a \cdot a = 4.683213$ | $4.683213 / (2.920075 \times 1.661746) = \mathbf{0.965129}$ |
+| 2 | $a \cdot a = 0.839589$ | 0.389900 |
 | 1 | no common term | not returned |
 
 Page 1 wins the first query because it contains the rare word *crawler*, and its repeated *web* adds to the

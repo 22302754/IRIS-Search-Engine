@@ -85,7 +85,7 @@ rank("inverted index compression", k=10)
 
 - Calls `preprocess(query)`; words not in `terms` are ignored.
 - Empty or stop-words-only query → `[]`.
-- Weight = tf × log(N / df), N = number of pages; score = cosine similarity.
+- Weight = tf × ln(1 + N / df), N = number of pages; score = cosine similarity. The 1 + keeps a word found on every page above zero (a website where every page says "python" still finds them for `python`).
 
 ## 5. `GET /search?q=...&page=1`
 

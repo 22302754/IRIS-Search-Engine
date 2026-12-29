@@ -236,3 +236,19 @@ def test_a_result_without_a_picture_shows_its_websites_icon(e2e_database):
     # a website without a recorded icon gets the place every browser looks: /favicon.ico
     html = client.get("/results?q=blueprints").get_data(as_text=True)
     assert 'src="https://e2e.test/favicon.ico"' in html
+
+
+def test_a_word_on_every_page_of_the_only_website_is_found(e2e_database):
+    import psycopg2
+
+    from indexer.build import build_index
+
+    with psycopg2.connect(e2e_database) as connection, connection.cursor() as cursor:
+        cursor.execute("DELETE FROM pages")
+        for i in range(3):
+            cursor.execute("INSERT INTO pages (url, site, title, text, word_count, content_hash) VALUES "
+                           "(%s, 'python-docs', %s, %s, 5, md5(%s))",
+                           (f"https://e2e.test/py{i}", f"Part {i}", f"python tutorial part {i} python",
+                            f"python tutorial part {i} python"))
+    build_index(e2e_database, force_full=True)
+    assert web_app.app.test_client().get("/search?q=python").get_json()["total"] == 3

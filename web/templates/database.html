@@ -97,7 +97,7 @@
             <table class="explain-table">
               <thead>
                 <tr><th>Term</th><th>terms.id</th><th>df (pages with it)</th><th>tf in this page</th><th>emph</th>
-                    <th>idf = ln(N / df)</th><th>weight = tf × idf</th></tr>
+                    <th>idf = ln(1 + N / df)</th><th>weight = tf × idf</th></tr>
               </thead>
               <tbody>
                 {% for row in example.terms %}

@@ -49,7 +49,7 @@ WHERE id = ANY(%(ids)s)
 _SCORES_SQL = """
 WITH q(term, qtf) AS (SELECT * FROM unnest(%(terms)s::text[], %(qtfs)s::int[])),
      n AS (SELECT count(*)::float8 AS n FROM pages),
-     qt AS (SELECT t.id, t.term, q.qtf, ln(n.n / t.doc_freq) AS idf
+     qt AS (SELECT t.id, t.term, q.qtf, ln(1 + n.n / t.doc_freq) AS idf
             FROM q JOIN terms AS t ON t.term = q.term CROSS JOIN n
             WHERE t.doc_freq > 0),
      qn AS (SELECT sqrt(sum((qtf * idf) ^ 2)) AS norm FROM qt),

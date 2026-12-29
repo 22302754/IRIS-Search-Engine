@@ -35,7 +35,7 @@ keep - its text, its title, its description or its web address.
   title, description and address words get the same pre-processing as the text.
 
 explain() repeats the TF-IDF / cosine calculation of rank() for one page, word by word, so the numbers
-can be shown and checked:  cosine = sum(w_q * w_d) / (|q| * |d|),  w = tf * ln(N / df),
+can be shown and checked:  cosine = sum(w_q * w_d) / (|q| * |d|),  w = tf * ln(1 + N / df),
 score = (cosine + title bonus + formatting bonus + address bonus) x NAVIGATION_FACTOR for a navigation page.
 """
 import math
@@ -239,7 +239,7 @@ def explain(cursor, query, page_id):
                          "query_weight": 0.0, "page_tf": 0, "page_weight": 0.0, "product": 0.0, "emph": 0})
             continue
         df = stats[term][1]
-        idf = math.log(n_pages / df) if df else 0.0
+        idf = math.log(1 + n_pages / df) if df else 0.0
         page_tf = tf_in_page.get(term, 0)
         rows.append({"term": term, "in_index": True, "df": df, "idf": idf, "query_tf": query_tf,
                      "query_weight": query_tf * idf, "page_tf": page_tf, "page_weight": page_tf * idf,

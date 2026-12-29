@@ -91,7 +91,7 @@ def _prepare_index(documents):
     if document_count:
         for page_id, frequencies in term_frequencies.items():
             squared_norm = sum(
-                (frequency * math.log(document_count / document_frequencies[term])) ** 2
+                (frequency * math.log(1 + document_count / document_frequencies[term])) ** 2
                 for term, frequency in frequencies.items()
             )
             norms[page_id] = math.sqrt(squared_norm)
@@ -307,7 +307,7 @@ def _refresh_document_frequencies_and_norms(cursor):
         INSERT INTO page_norms (page_id, norm)
         SELECT p.id,
                COALESCE(SQRT(SUM(POWER(
-                   posting.tf * LN((SELECT COUNT(*) FROM pages)::DOUBLE PRECISION / term.doc_freq), 2
+                   posting.tf * LN(1 + (SELECT COUNT(*) FROM pages)::DOUBLE PRECISION / term.doc_freq), 2
                ))), 0)
         FROM pages AS p
         LEFT JOIN postings AS posting ON posting.page_id = p.id

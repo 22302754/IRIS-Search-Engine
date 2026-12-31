@@ -18,6 +18,7 @@ sheets of 24 November 2026. To measure the new ranking for real, make a new shee
 
     python3 -m ranker.judging_sheet --out docs/judging-sheet-v2.csv --reuse docs/judging-sheet.csv
 """
+
 import argparse
 import csv
 import sys
@@ -45,13 +46,16 @@ def replay(queries):
         navigation = [is_navigation_page(row["url"], row["title"]) for row in rows]
         scores = [float(row["score"]) * (NAVIGATION_FACTOR if nav else 1.0) for row, nav in zip(rows, navigation)]
         order = sorted(range(len(rows)), key=lambda i: (-scores[i], i))
-        full = len(rows) >= 10                            # with fewer results nothing can leave the list
+        full = len(rows) >= 10  # with fewer results nothing can leave the list
         nav_relevant = sum(r for r, n in zip(relevant, navigation) if n)
         nav_other = sum(navigation) - nav_relevant
         per_query[query_id] = {
-            "query": rows[0]["query"], "results": len(rows), "navigation": sum(navigation),
+            "query": rows[0]["query"],
+            "results": len(rows),
+            "navigation": sum(navigation),
             "navigation_relevant": nav_relevant,
-            "p5_before": sum(relevant[:5]) / 5, "p5_after": sum(relevant[i] for i in order[:5]) / 5,
+            "p5_before": sum(relevant[:5]) / 5,
+            "p5_after": sum(relevant[i] for i in order[:5]) / 5,
             # a navigation page that leaves the top 10 is replaced by an unjudged page: at worst a relevant one is
             # replaced by a non-relevant page, at best a non-relevant one by a relevant page
             "p10_before": sum(relevant) / 10,
@@ -60,8 +64,10 @@ def replay(queries):
             "new_order": [int(rows[i]["rank"]) for i in order],
         }
     n = len(per_query) or 1
-    means = {key: sum(q[key] for q in per_query.values()) / n
-             for key in ("p5_before", "p5_after", "p10_before", "p10_low", "p10_high")}
+    means = {
+        key: sum(q[key] for q in per_query.values()) / n
+        for key in ("p5_before", "p5_after", "p10_before", "p10_low", "p10_high")
+    }
     return per_query, means
 
 
@@ -75,10 +81,13 @@ def main(argv=None):
     per_query, means = replay(queries)
     print(f"{'Query':<44} nav  P@5 before -> after   P@10 before -> after")
     for query_id, q in per_query.items():
-        p10_after = (f"{q['p10_low']:.1f}" if q["p10_low"] == q["p10_high"]
-                     else f"{q['p10_low']:.1f}..{q['p10_high']:.1f}")
-        print(f"{(query_id + ' ' + q['query'])[:43]:<44} {q['navigation']:>3}  {q['p5_before']:>10.1f} -> {q['p5_after']:<5.1f}"
-              f"  {q['p10_before']:>11.1f} -> {p10_after}")
+        p10_after = (
+            f"{q['p10_low']:.1f}" if q["p10_low"] == q["p10_high"] else f"{q['p10_low']:.1f}..{q['p10_high']:.1f}"
+        )
+        print(
+            f"{(query_id + ' ' + q['query'])[:43]:<44} {q['navigation']:>3}  {q['p5_before']:>10.1f} -> {q['p5_after']:<5.1f}"
+            f"  {q['p10_before']:>11.1f} -> {p10_after}"
+        )
     nav = sum(q["navigation"] for q in per_query.values())
     nav_rel = sum(q["navigation_relevant"] for q in per_query.values())
     print(f"\nNavigation pages in the sheet: {nav} ({nav_rel} judged relevant)")

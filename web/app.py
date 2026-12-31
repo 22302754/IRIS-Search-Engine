@@ -1,4 +1,3 @@
-import json
 import math
 import os
 import re
@@ -6,8 +5,6 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import date
-from functools import lru_cache
 from pathlib import Path
 from time import perf_counter
 from urllib.parse import quote_plus
@@ -37,8 +34,20 @@ app = Flask(__name__)
 def static_version():
     """Bust the browser cache when any of the versioned assets changes."""
     folder = os.path.join(app.root_path, "static")
-    stamps = [os.path.getmtime(os.path.join(folder, name)) for name in ("style.css", "iris.js", "chat.js", "chat.css", "indexing.js", "landing.css", "index-demo.css", "index-demo.js")
-              if os.path.exists(os.path.join(folder, name))]
+    stamps = [
+        os.path.getmtime(os.path.join(folder, name))
+        for name in (
+            "style.css",
+            "iris.js",
+            "chat.js",
+            "chat.css",
+            "indexing.js",
+            "landing.css",
+            "index-demo.css",
+            "index-demo.js",
+        )
+        if os.path.exists(os.path.join(folder, name))
+    ]
     return {"asset_version": int(max(stamps)) if stamps else 0, "chat_greeting": _LazyText(chat_greeting)}
 
 
@@ -53,11 +62,14 @@ class _LazyText:
 
     def __html__(self):
         return str(escape(self.make()))
+
+
 app.jinja_env.filters["highlight"] = lambda value, query: highlight(value, query)
 
 PER_PAGE = 10
-SNIPPET_WORDS = 30          # words shown around the first query word
-SNIPPET_BEFORE = 10         # words kept before it
+SNIPPET_WORDS = 30  # words shown around the first query word
+SNIPPET_BEFORE = 10  # words kept before it
+
 
 class SearchBackendUnavailable(RuntimeError):
     pass
@@ -82,6 +94,7 @@ def _is_query_word(word, terms):
         return False
     try:
         from preprocessing.preprocess import preprocess
+
         return any(token in terms for token in preprocess(letters))
     except ImportError:
         return letters in terms
@@ -95,7 +108,7 @@ def _snippet(description, text, query=""):
     for i, word in enumerate(words):
         if _is_query_word(word, terms):
             start = max(0, i - SNIPPET_BEFORE)
-            part = words[start:start + SNIPPET_WORDS]
+            part = words[start : start + SNIPPET_WORDS]
             prefix = "… " if start > 0 else ""
             suffix = " …" if start + SNIPPET_WORDS < len(words) else ""
             return prefix + " ".join(part) + suffix
@@ -107,10 +120,14 @@ def highlight(value, query):
     """HTML-escaped text with the query words in <strong> (used by the results page)."""
     terms = _query_terms(query)
     pieces = re.split(r"(\s+)", value or "")
-    return Markup("".join(
-        f"<strong>{escape(piece)}</strong>" if piece.strip() and _is_query_word(piece, terms) else str(escape(piece))
-        for piece in pieces
-    ))
+    return Markup(
+        "".join(
+            f"<strong>{escape(piece)}</strong>"
+            if piece.strip() and _is_query_word(piece, terms)
+            else str(escape(piece))
+            for piece in pieces
+        )
+    )
 
 
 _POOL = None
@@ -151,8 +168,9 @@ def _keep_owner_cookie(response):
     from flask import g
 
     if g.get("iris_owner_new"):
-        response.set_cookie(OWNER_COOKIE, g.iris_owner, max_age=365 * 24 * 3600, httponly=True, samesite="Lax",
-                            secure=request.is_secure)
+        response.set_cookie(
+            OWNER_COOKIE, g.iris_owner, max_age=365 * 24 * 3600, httponly=True, samesite="Lax", secure=request.is_secure
+        )
     return response
 
 
@@ -168,6 +186,7 @@ def visible_sites():
         def work(connection):
             with connection.cursor() as cursor:
                 return read_sites(cursor, _owner())
+
         try:
             g.iris_sites = _with_connection(work)
         except Exception:
@@ -183,11 +202,19 @@ class SiteLabels(dict):
 
 
 # names of the websites crawled before the Indexing page existed (older saved searches still use them)
-SITE_LABELS = SITE_LABELS_FIXED = SiteLabels({
-    "books": "Books to Scrape", "quotes": "Quotes to Scrape", "python-docs": "Python docs", "mdn": "MDN Web Docs",
-    "ir-book": "IR textbook (Stanford)", "wikipedia": "Wikipedia", "postgresql-docs": "PostgreSQL docs",
-    "scrapy-docs": "Scrapy docs", "flask-docs": "Flask docs",
-})
+SITE_LABELS = SITE_LABELS_FIXED = SiteLabels(
+    {
+        "books": "Books to Scrape",
+        "quotes": "Quotes to Scrape",
+        "python-docs": "Python docs",
+        "mdn": "MDN Web Docs",
+        "ir-book": "IR textbook (Stanford)",
+        "wikipedia": "Wikipedia",
+        "postgresql-docs": "PostgreSQL docs",
+        "scrapy-docs": "Scrapy docs",
+        "flask-docs": "Flask docs",
+    }
+)
 _SITE_NAME = re.compile(r"^[a-z0-9][a-z0-9.\-]*(:\d+)?$")
 
 
@@ -204,25 +231,31 @@ def _run_search(connection, query, page, site=""):
     sites = visible_sites()
     total, found = search_page(connection, query, page, PER_PAGE, site or None, sites)
     total_pages = max(1, math.ceil(total / PER_PAGE))
-    if page > total_pages:                        # asked for a page past the end: show the last one
+    if page > total_pages:  # asked for a page past the end: show the last one
         page = total_pages
         total, found = search_page(connection, query, page, PER_PAGE, site or None, sites)
 
     page_results, pages = [], {}
     for r in found:
         text = r["text_part"]
-        if r["part_is_cut"]:                      # the part starts inside the page: drop the cut first word
+        if r["part_is_cut"]:  # the part starts inside the page: drop the cut first word
             text = text.split(" ", 1)[1] if " " in text else text
         snippet = _snippet(r["description"], text, query)
         if r["part_is_cut"] and not snippet.startswith("… ") and text and snippet.startswith(text.split()[0]):
             snippet = "… " + snippet
         page_results.append((r["id"], r["score"]))
-        pages[r["id"]] = {"id": r["id"], "title": r["title"], "url": r["url"], "snippet": snippet,
-                          "site": r["site"], "matched_terms": r["matched_terms"],
-                          # pictures come from IRIS's own address (web/image_proxy.py), never from the website
-                          "image": url_for("page_image", page_id=r["id"]) if r.get("image_url") else None,
-                          "icon": None if r.get("image_url") else url_for("page_icon", page_id=r["id"]),
-                          "match": r.get("match", "words")}
+        pages[r["id"]] = {
+            "id": r["id"],
+            "title": r["title"],
+            "url": r["url"],
+            "snippet": snippet,
+            "site": r["site"],
+            "matched_terms": r["matched_terms"],
+            # pictures come from IRIS's own address (web/image_proxy.py), never from the website
+            "image": url_for("page_image", page_id=r["id"]) if r.get("image_url") else None,
+            "icon": None if r.get("image_url") else url_for("page_icon", page_id=r["id"]),
+            "match": r.get("match", "words"),
+        }
     return total, page, total_pages, page_results, pages
 
 
@@ -237,7 +270,7 @@ def _site_icons(connection):
 
             with connection.cursor() as cursor:
                 _ICONS.update(at=time.time(), icons=site_icons(cursor))
-        except Exception:                       # an icon is never worth a failed search
+        except Exception:  # an icon is never worth a failed search
             connection.rollback()
             _ICONS.update(at=time.time(), icons={})
     return _ICONS["icons"]
@@ -251,6 +284,7 @@ def _with_connection(work):
 
     try:
         import psycopg2
+
         import ranker.rank  # noqa: F401  (fail early if the backend is missing)
     except ImportError as exc:
         raise SearchBackendUnavailable("Search backend is not installed") from exc
@@ -272,7 +306,7 @@ def _with_connection(work):
                 _POOL.putconn(connection, close=broken or bool(connection.closed))
 
 
-SPELLING_BELOW = 3          # fewer results than this: also look for a spelling correction
+SPELLING_BELOW = 3  # fewer results than this: also look for a spelling correction
 
 
 def _spelling(connection, query):
@@ -284,7 +318,8 @@ def _spelling(connection, query):
 
 def _search_database(query, page=1, site=""):
     total, page, total_pages, page_results, pages = _with_connection(
-        lambda connection: _run_search(connection, query, page, site))
+        lambda connection: _run_search(connection, query, page, site)
+    )
     suggestion = None
     if total < SPELLING_BELOW and '"' not in query:
         try:
@@ -299,11 +334,7 @@ def _search_database(query, page=1, site=""):
         "page": page,
         "per_page": PER_PAGE,
         "time_ms": 0,
-        "results": [
-            {**pages[page_id], "score": float(score)}
-            for page_id, score in page_results
-            if page_id in pages
-        ],
+        "results": [{**pages[page_id], "score": float(score)} for page_id, score in page_results if page_id in pages],
         "total_pages": total_pages,
     }
 
@@ -331,19 +362,19 @@ def execute_search(query, page=1, site=""):
         "page": page,
         "per_page": PER_PAGE,
         "time_ms": round((perf_counter() - started) * 1000),
-        "results": ranked_results[start:start + PER_PAGE],
+        "results": ranked_results[start : start + PER_PAGE],
         "total_pages": total_pages,
     }
 
 
 _NUMBERS_CACHE = {"at": None, "value": None}
-NUMBERS_SECONDS = 60             # a website can be indexed from the Indexing page at any time
-NUMBERS_RETRY_SECONDS = 60       # after a failure, the start page does not wait for the database again at once
+NUMBERS_SECONDS = 60  # a website can be indexed from the Indexing page at any time
+NUMBERS_RETRY_SECONDS = 60  # after a failure, the start page does not wait for the database again at once
 
 
 def collection_numbers():
     """Live size of the collection for the start page, cached; None when the database is not reachable."""
-    if app.config.get("SEARCH_PROVIDER") is not None:          # tests without a database
+    if app.config.get("SEARCH_PROVIDER") is not None:  # tests without a database
         return None
     if _NUMBERS_CACHE["at"] is not None:
         age = perf_counter() - _NUMBERS_CACHE["at"]
@@ -354,6 +385,7 @@ def collection_numbers():
     def work(connection):
         with connection.cursor() as cursor:
             return read_numbers(cursor)
+
     try:
         value = _with_connection(work)
     except SearchBackendUnavailable:
@@ -417,13 +449,14 @@ def _web_suggestions(typed):
 def _send_picture(url, box=None):
     from web import image_proxy
 
-    picture = image_proxy.fetch(url, allow_private=bool(app.config.get("INDEXING_ALLOW_PRIVATE")),
-                                box=box or image_proxy.PICTURE_BOX)
+    picture = image_proxy.fetch(
+        url, allow_private=bool(app.config.get("INDEXING_ALLOW_PRIVATE")), box=box or image_proxy.PICTURE_BOX
+    )
     if picture is None:
         return Response(status=404, headers={"Cache-Control": "public, max-age=3600"})
     kind, data = picture
     response = Response(data, mimetype=kind)
-    response.headers["Cache-Control"] = "public, max-age=604800"     # a week, also in Cloudflare's cache
+    response.headers["Cache-Control"] = "public, max-age=604800"  # a week, also in Cloudflare's cache
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
     return response
@@ -431,10 +464,12 @@ def _send_picture(url, box=None):
 
 def _page_row(page_id):
     try:
+
         def read(connection):
             with connection.cursor() as cursor:
                 cursor.execute("SELECT url, site, image_url FROM pages WHERE id = %s", (page_id,))
                 return cursor.fetchone()
+
         return _with_connection(read)
     except Exception:
         return None
@@ -492,9 +527,15 @@ def history_page():
 def how_it_works():
     """How results are sorted: crawl -> index -> rank, the score formula and the size of the collection."""
     numbers = collection_numbers()
-    return render_template("how_it_works.html", numbers=numbers, site_count=(numbers or {}).get("sites", 0),
-                           title_bonus=TITLE_BONUS, format_bonus=FORMAT_BONUS, navigation_factor=NAVIGATION_FACTOR,
-                           url_bonus=URL_BONUS)
+    return render_template(
+        "how_it_works.html",
+        numbers=numbers,
+        site_count=(numbers or {}).get("sites", 0),
+        title_bonus=TITLE_BONUS,
+        format_bonus=FORMAT_BONUS,
+        navigation_factor=NAVIGATION_FACTOR,
+        url_bonus=URL_BONUS,
+    )
 
 
 @app.post("/index/lookup")
@@ -510,8 +551,9 @@ def index_lookup():
 
     try:
         sites = visible_sites()
-        total, pages = _with_connection(lambda connection: search_address(connection, address, per_page=PER_PAGE,
-                                                                          sites=sites))
+        total, pages = _with_connection(
+            lambda connection: search_address(connection, address, per_page=PER_PAGE, sites=sites)
+        )
     except SearchBackendUnavailable:
         return jsonify(error="The index is not available right now. Try again in a minute."), 503
 
@@ -533,16 +575,19 @@ def database_page():
             return table_overview(cursor), example
 
     if app.config.get("SEARCH_PROVIDER") is not None:
-        return render_template("database.html", tables=None, example=None, error="offline",
-                               site_labels=SITE_LABELS), 503
+        return render_template(
+            "database.html", tables=None, example=None, error="offline", site_labels=SITE_LABELS
+        ), 503
     try:
         tables, example = _with_connection(work)
     except SearchBackendUnavailable:
-        return render_template("database.html", tables=None, example=None, error="offline",
-                               site_labels=SITE_LABELS), 503
+        return render_template(
+            "database.html", tables=None, example=None, error="offline", site_labels=SITE_LABELS
+        ), 503
     if page_id is not None and example is None:
-        return render_template("database.html", tables=tables, example=None, error="notfound",
-                               site_labels=SITE_LABELS), 404
+        return render_template(
+            "database.html", tables=tables, example=None, error="notfound", site_labels=SITE_LABELS
+        ), 404
     return render_template("database.html", tables=tables, example=example, error=None, site_labels=SITE_LABELS)
 
 
@@ -552,7 +597,7 @@ def results():
     page = request.args.get("page", 1, type=int) or 1
     site = _site_param()
     search_error = False
-    if not query:                                 # nothing typed (e.g. "Search" next to a website): ask for words
+    if not query:  # nothing typed (e.g. "Search" next to a website): ask for words
         from flask import redirect, url_for
 
         return redirect(url_for("home", site=site or None))
@@ -580,8 +625,9 @@ def results():
         }
 
     payload.setdefault("site", site or None)
-    response = render_template("results.html", **payload, search_error=search_error,
-                               sites=SITE_LABELS, site_labels=SITE_LABELS)
+    response = render_template(
+        "results.html", **payload, search_error=search_error, sites=SITE_LABELS, site_labels=SITE_LABELS
+    )
     return response, 503 if search_error else 200
 
 
@@ -625,7 +671,7 @@ def explain_page():
 
 CHAT_MESSAGES = {
     "greeting": "Hello! I answer questions with sentences from the pages IRIS has crawled. Try "
-                "“What is an inverted index?” or “How do I install Flask?”.",
+    "“What is an inverted index?” or “How do I install Flask?”.",
     "answer": "Here is what the crawled pages say:",
     "none": "I could not find an answer in the crawled pages. Try other words, or look at all the search results.",
     "offline": "The search database is not available right now, so I cannot read the crawled pages.",
@@ -641,12 +687,14 @@ def _site_list(sites):
 def chat_greeting():
     """The assistant answers from the websites this browser indexed, so it says which ones."""
     sites = visible_sites()
-    if sites is None:                                   # no database (tests)
+    if sites is None:  # no database (tests)
         return CHAT_MESSAGES["greeting"]
     if not sites:
         return "Hello! I answer questions with sentences from the websites you index. " + CHAT_MESSAGES["no_sites"]
-    return (f"Hello! I answer questions with sentences from the websites you indexed: {_site_list(sites)}. "
-            "Ask me anything about them.")
+    return (
+        f"Hello! I answer questions with sentences from the websites you indexed: {_site_list(sites)}. "
+        "Ask me anything about them."
+    )
 
 
 def chat_reply(question, site=None):
@@ -658,33 +706,43 @@ def chat_reply(question, site=None):
 
     started = perf_counter()
     question = question.strip()[:300]
-    reply = {"question": question, "kind": "none", "sentences": [], "pages": [],
-             "search_url": f"/results?q={quote_plus(question)}"}
+    reply = {
+        "question": question,
+        "kind": "none",
+        "sentences": [],
+        "pages": [],
+        "search_url": f"/results?q={quote_plus(question)}",
+    }
     if is_greeting(question):
         reply.update(kind="greeting", message=chat_greeting(), time_ms=0)
         return reply
 
     provider = app.config.get("ANSWER_PROVIDER")
     try:
-        if provider is not None:                                  # tests without a database
+        if provider is not None:  # tests without a database
             found = provider(question)
         else:
             from ranker.answer import answer
 
             sites = visible_sites()
             if sites is not None and site in sites:
-                sites = [site]                                # asked on one website's search page
+                sites = [site]  # asked on one website's search page
                 reply["search_url"] += f"&site={quote_plus(site)}"
-            if sites == []:                                   # nothing indexed yet in this browser
+            if sites == []:  # nothing indexed yet in this browser
                 reply.update(kind="no_sites", message=CHAT_MESSAGES["no_sites"], time_ms=0)
                 return reply
             found = _with_connection(lambda connection: answer(connection, question, sites=sites))
     except SearchBackendUnavailable:
         found = {"kind": "offline", "sentences": [], "pages": []}
 
-    reply["sentences"] = [dict(sentence, html=str(highlight(sentence["text"], question)),
-                               site_label=SITE_LABELS.get(sentence.get("site"), sentence.get("site")))
-                          for sentence in found["sentences"]]
+    reply["sentences"] = [
+        dict(
+            sentence,
+            html=str(highlight(sentence["text"], question)),
+            site_label=SITE_LABELS.get(sentence.get("site"), sentence.get("site")),
+        )
+        for sentence in found["sentences"]
+    ]
     reply["pages"] = found["pages"]
     if reply["sentences"]:
         reply["kind"] = "answer"
@@ -723,8 +781,14 @@ def _launch_job(arguments):
     if launcher is not None:
         return launcher(arguments)
     log = open(os.path.join(tempfile.gettempdir(), "iris-index-jobs.log"), "ab")
-    subprocess.Popen([sys.executable, "-m", "crawler.index_job", *arguments], cwd=ROOT, stdout=log,
-                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+    subprocess.Popen(
+        [sys.executable, "-m", "crawler.index_job", *arguments],
+        cwd=ROOT,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+    )
     log.close()
 
 
@@ -752,6 +816,7 @@ def _jobs_call(work):
     def run(connection):
         with connection.cursor() as cursor:
             return work(jobs, cursor)
+
     return _with_connection(run)
 
 
@@ -776,9 +841,14 @@ def indexing_page():
         offline = False
     except SearchBackendUnavailable:
         state, offline = {"job": None, "sites": []}, True
-    return render_template("indexing.html", state=state, offline=offline, workers=CRAWL_WORKERS,
-                           error=request.args.get("error", "")[:300],
-                           site_labels=SITE_LABELS)
+    return render_template(
+        "indexing.html",
+        state=state,
+        offline=offline,
+        workers=CRAWL_WORKERS,
+        error=request.args.get("error", "")[:300],
+        site_labels=SITE_LABELS,
+    )
 
 
 @app.get("/indexing/status")
@@ -831,7 +901,7 @@ def indexing_site(site, action):
             return _indexing_answer({"job_id": _start_job(url, max_pages)}, 202)
         if action == "delete":
             removed = _jobs_call(lambda module, cursor: module.delete_site(cursor, site, _owner()))
-            _launch_job(["--build"])                  # remove the deleted pages' words from the index
+            _launch_job(["--build"])  # remove the deleted pages' words from the index
             _NUMBERS_CACHE.update(at=None)
             return _indexing_answer({"deleted_pages": removed})
     except JobError as exc:

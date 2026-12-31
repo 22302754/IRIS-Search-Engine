@@ -14,15 +14,16 @@ Each browser has its own anonymous id (cookie iris_owner): it sees only its own 
 the websites it indexed (site_owners), like the search history. Only one job runs at a time on the server. The web app starts the job as a separate process
 (python -m crawler.index_job <id>), so the page answers at once and the crawl keeps running.
 """
+
 import ipaddress
 import json
 import socket
 from urllib.parse import urlsplit, urlunsplit
 
-NO_LIMIT = 0                 # max_pages 0: no page limit, the crawl runs until the website ends or Stop is pressed
-CRAWL_WORKERS = 32           # downloads at the same time (a pool of parallel workers), see crawler.index_job
+NO_LIMIT = 0  # max_pages 0: no page limit, the crawl runs until the website ends or Stop is pressed
+CRAWL_WORKERS = 32  # downloads at the same time (a pool of parallel workers), see crawler.index_job
 MAX_DEPTH = 3
-STALE_SECONDS = 120          # an active job that sent no progress for this long is "interrupted"
+STALE_SECONDS = 120  # an active job that sent no progress for this long is "interrupted"
 ACTIVE = ("queued", "crawling", "indexing")
 
 SCHEMA_SQL = """
@@ -73,7 +74,7 @@ class JobConflict(JobError):
     """Another indexing job is running (one at a time on the server)."""
 
 
-_TABLES_READY = set()          # databases already checked in this process (searches call this every time)
+_TABLES_READY = set()  # databases already checked in this process (searches call this every time)
 
 
 def ensure_tables(cursor):
@@ -83,13 +84,15 @@ def ensure_tables(cursor):
     cursor.execute("SELECT to_regclass('crawl_jobs'), to_regclass('indexed_sites'), to_regclass('site_owners')")
     if None in cursor.fetchone():
         cursor.execute(SCHEMA_SQL)
-    cursor.execute("SELECT table_name || '.' || column_name FROM information_schema.columns "
-                   "WHERE table_schema = current_schema() AND ((table_name = 'crawl_jobs' AND column_name = 'owner') "
-                   "OR (table_name = 'indexed_sites' AND column_name = 'icon_url'))")
+    cursor.execute(
+        "SELECT table_name || '.' || column_name FROM information_schema.columns "
+        "WHERE table_schema = current_schema() AND ((table_name = 'crawl_jobs' AND column_name = 'owner') "
+        "OR (table_name = 'indexed_sites' AND column_name = 'icon_url'))"
+    )
     found = {row[0] for row in cursor.fetchall()}
-    if "crawl_jobs.owner" not in found:             # a crawl_jobs table made before owners existed
+    if "crawl_jobs.owner" not in found:  # a crawl_jobs table made before owners existed
         cursor.execute("ALTER TABLE crawl_jobs ADD COLUMN IF NOT EXISTS owner TEXT")
-    if "indexed_sites.icon_url" not in found:       # December 2026: the website's icon for results
+    if "indexed_sites.icon_url" not in found:  # December 2026: the website's icon for results
         cursor.execute("ALTER TABLE indexed_sites ADD COLUMN IF NOT EXISTS icon_url TEXT")
     _TABLES_READY.add(key)
 
@@ -102,7 +105,9 @@ def visible_sites(cursor, owner):
         "UNION SELECT DISTINCT p.site FROM pages AS p "
         "WHERE NOT EXISTS (SELECT 1 FROM site_owners AS o WHERE o.site = p.site) "
         "UNION SELECT s.site FROM indexed_sites AS s "
-        "WHERE NOT EXISTS (SELECT 1 FROM site_owners AS o WHERE o.site = s.site)", (owner,))
+        "WHERE NOT EXISTS (SELECT 1 FROM site_owners AS o WHERE o.site = s.site)",
+        (owner,),
+    )
     return sorted(row[0] for row in cursor.fetchall() if row[0])
 
 
@@ -135,8 +140,14 @@ def _is_public(host):
         raise JobError(f"The website {host} could not be found. Check the address.")
     for info in infos:
         address = ipaddress.ip_address(info[4][0].split("%")[0])
-        if (address.is_private or address.is_loopback or address.is_link_local or address.is_reserved
-                or address.is_multicast or address.is_unspecified):
+        if (
+            address.is_private
+            or address.is_loopback
+            or address.is_link_local
+            or address.is_reserved
+            or address.is_multicast
+            or address.is_unspecified
+        ):
             return False
     return True
 
@@ -160,8 +171,10 @@ def normalize_url(raw, allow_private=False):
     if parts.port and parts.port not in (80, 443) and not allow_private:
         raise JobError("Only normal web addresses (port 80 or 443) can be indexed.")
     if never_indexed(parts.hostname):
-        raise JobError("This website is a student system behind a login (personal data), so IRIS never crawls it. "
-                       "It can only be linked.")
+        raise JobError(
+            "This website is a student system behind a login (personal data), so IRIS never crawls it. "
+            "It can only be linked."
+        )
     if not allow_private and not _is_public(parts.hostname):
         raise JobError("This address points inside a private network, so it cannot be indexed.")
     return urlunsplit((parts.scheme, parts.netloc.lower(), parts.path or "/", parts.query, ""))
@@ -183,7 +196,9 @@ def mark_stale_jobs(cursor):
         "UPDATE crawl_jobs SET status = 'interrupted', finished_at = now(), "
         "error = 'The job stopped sending progress (the server restarted or went to sleep).' "
         "WHERE status IN ('queued', 'crawling', 'indexing') "
-        "AND updated_at < now() - make_interval(secs => %s)", (STALE_SECONDS,))
+        "AND updated_at < now() - make_interval(secs => %s)",
+        (STALE_SECONDS,),
+    )
 
 
 def create_job(cursor, url, max_pages, owner=None):
@@ -192,16 +207,22 @@ def create_job(cursor, url, max_pages, owner=None):
 
     ensure_tables(cursor)
     mark_stale_jobs(cursor)
-    try:          # the connection is in autocommit mode, so a refused INSERT leaves nothing behind
-        cursor.execute("INSERT INTO crawl_jobs (url, site, max_pages, owner) VALUES (%s, %s, %s, %s) RETURNING id",
-                       (url, site_name(url), max_pages, owner))
+    try:  # the connection is in autocommit mode, so a refused INSERT leaves nothing behind
+        cursor.execute(
+            "INSERT INTO crawl_jobs (url, site, max_pages, owner) VALUES (%s, %s, %s, %s) RETURNING id",
+            (url, site_name(url), max_pages, owner),
+        )
     except psycopg2.errors.UniqueViolation:
-        cursor.execute("SELECT owner IS NOT DISTINCT FROM %s FROM crawl_jobs "
-                       "WHERE status IN ('queued', 'crawling', 'indexing') LIMIT 1", (owner,))
+        cursor.execute(
+            "SELECT owner IS NOT DISTINCT FROM %s FROM crawl_jobs "
+            "WHERE status IN ('queued', 'crawling', 'indexing') LIMIT 1",
+            (owner,),
+        )
         row = cursor.fetchone()
         if row is not None and not row[0]:
-            raise JobConflict("Someone else is indexing a website on IRIS right now (one at a time). "
-                           "Try again in a minute.")
+            raise JobConflict(
+                "Someone else is indexing a website on IRIS right now (one at a time). Try again in a minute."
+            )
         raise JobConflict("IRIS is already indexing a website. Wait for it to finish, or press Stop indexing.")
     return cursor.fetchone()[0]
 
@@ -212,10 +233,13 @@ def request_stop(cursor, owner=None):
     the job's process in the background (indexer.build serializes index updates with a lock). True if a job was
     running."""
     ensure_tables(cursor)
-    cursor.execute("UPDATE crawl_jobs SET stop_requested = true, "
-                   "status = CASE WHEN status = 'queued' THEN status ELSE 'stopped' END, "   # queued: closes at once
-                   "finished_at = coalesce(finished_at, now()) "
-                   "WHERE status IN ('queued', 'crawling', 'indexing') AND owner IS NOT DISTINCT FROM %s", (owner,))
+    cursor.execute(
+        "UPDATE crawl_jobs SET stop_requested = true, "
+        "status = CASE WHEN status = 'queued' THEN status ELSE 'stopped' END, "  # queued: closes at once
+        "finished_at = coalesce(finished_at, now()) "
+        "WHERE status IN ('queued', 'crawling', 'indexing') AND owner IS NOT DISTINCT FROM %s",
+        (owner,),
+    )
     return cursor.rowcount > 0
 
 
@@ -224,8 +248,10 @@ def update_job(cursor, job_id, **fields):
     if "progress" in fields:
         fields["progress"] = json.dumps(fields["progress"])
     sets = ", ".join(f"{name} = %s" for name in fields)
-    cursor.execute(f"UPDATE crawl_jobs SET {sets}{', ' if sets else ''}updated_at = now() WHERE id = %s "
-                   "RETURNING stop_requested", [*fields.values(), job_id])
+    cursor.execute(
+        f"UPDATE crawl_jobs SET {sets}{', ' if sets else ''}updated_at = now() WHERE id = %s RETURNING stop_requested",
+        [*fields.values(), job_id],
+    )
     row = cursor.fetchone()
     return bool(row and row[0])
 
@@ -250,17 +276,36 @@ def finish_site(cursor, site, url, max_pages, owner=None):
     cursor.execute(
         "INSERT INTO indexed_sites (site, start_url, max_pages, last_indexed_at) VALUES (%s, %s, %s, now()) "
         "ON CONFLICT (site) DO UPDATE SET start_url = EXCLUDED.start_url, max_pages = EXCLUDED.max_pages, "
-        "last_indexed_at = now()", (site, url, max_pages))
+        "last_indexed_at = now()",
+        (site, url, max_pages),
+    )
 
 
 def _job_row(cursor, where, args=()):
-    cursor.execute("SELECT id, url, site, max_pages, status, stop_requested, pages_saved, progress, error, "
-                   "created_at, started_at, finished_at, updated_at, owner, now() FROM crawl_jobs " + where, args)
+    cursor.execute(
+        "SELECT id, url, site, max_pages, status, stop_requested, pages_saved, progress, error, "
+        "created_at, started_at, finished_at, updated_at, owner, now() FROM crawl_jobs " + where,
+        args,
+    )
     row = cursor.fetchone()
     if row is None:
         return None
-    keys = ("id", "url", "site", "max_pages", "status", "stop_requested", "pages_saved", "progress", "error",
-            "created_at", "started_at", "finished_at", "updated_at", "owner")
+    keys = (
+        "id",
+        "url",
+        "site",
+        "max_pages",
+        "status",
+        "stop_requested",
+        "pages_saved",
+        "progress",
+        "error",
+        "created_at",
+        "started_at",
+        "finished_at",
+        "updated_at",
+        "owner",
+    )
     job = dict(zip(keys, row[:-1]))
     if isinstance(job["progress"], str):
         job["progress"] = json.loads(job["progress"] or "{}")
@@ -287,10 +332,19 @@ def list_sites(cursor, owner=None):
         "SELECT v.site, s.start_url, s.max_pages, coalesce(p.pages, 0), s.last_indexed_at "
         "FROM unnest(%s::text[]) AS v(site) LEFT JOIN indexed_sites AS s ON s.site = v.site "
         "LEFT JOIN (SELECT site, count(*) AS pages FROM pages GROUP BY site) AS p ON p.site = v.site "
-        "ORDER BY s.last_indexed_at DESC NULLS LAST, 1", (sites,))
-    return [{"site": site, "start_url": url, "max_pages": limit, "pages": pages,
-             "last_indexed_at": last.isoformat() if last else None}
-            for site, url, limit, pages, last in cursor.fetchall()]
+        "ORDER BY s.last_indexed_at DESC NULLS LAST, 1",
+        (sites,),
+    )
+    return [
+        {
+            "site": site,
+            "start_url": url,
+            "max_pages": limit,
+            "pages": pages,
+            "last_indexed_at": last.isoformat() if last else None,
+        }
+        for site, url, limit, pages, last in cursor.fetchall()
+    ]
 
 
 def status(cursor, owner=None):
@@ -319,20 +373,19 @@ def delete_site(cursor, site, owner=None):
     ensure_tables(cursor)
     if site not in visible_sites(cursor, owner):
         raise JobError(f"{site} is not in your list of indexed websites.")
-    cursor.execute("SELECT 1 FROM crawl_jobs WHERE site = %s AND status IN ('queued', 'crawling', 'indexing')",
-                   (site,))
+    cursor.execute("SELECT 1 FROM crawl_jobs WHERE site = %s AND status IN ('queued', 'crawling', 'indexing')", (site,))
     if cursor.fetchone():
         raise JobError(f"{site} is being indexed right now. Stop it first.")
     cursor.execute("DELETE FROM site_owners WHERE owner = %s AND site = %s", (owner, site))
     cursor.execute("DELETE FROM crawl_jobs WHERE site = %s AND owner IS NOT DISTINCT FROM %s", (site, owner))
     cursor.execute("SELECT 1 FROM site_owners WHERE site = %s", (site,))
-    if cursor.fetchone():                         # another browser still has this website: keep its pages
+    if cursor.fetchone():  # another browser still has this website: keep its pages
         return 0
     cursor.execute("DELETE FROM pages WHERE site = %s", (site,))
     removed = cursor.rowcount
     cursor.execute("DELETE FROM indexed_sites WHERE site = %s", (site,))
-    cursor.execute("DELETE FROM crawl_jobs WHERE site = %s", (site,))     # its crawl and queue go too
+    cursor.execute("DELETE FROM crawl_jobs WHERE site = %s", (site,))  # its crawl and queue go too
     cursor.execute("SELECT to_regclass('site_words') IS NOT NULL")
-    if cursor.fetchone()[0]:                      # and its words for suggestions while typing
+    if cursor.fetchone()[0]:  # and its words for suggestions while typing
         cursor.execute("DELETE FROM site_words WHERE site = %s", (site,))
     return removed

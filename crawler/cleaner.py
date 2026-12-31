@@ -6,6 +6,7 @@ extract_page(html, url) -> dict with title, text, description, language, word_co
 canonicalize(url)       -> one standard form of a URL, so the same page is not crawled twice
 content_hash(text)      -> fingerprint of the page text, so copies at different URLs are skipped
 """
+
 import hashlib
 import re
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
@@ -16,8 +17,23 @@ MIN_WORDS = 30  # pages with fewer words are menus, redirects or empty pages
 
 # Elements that never contain article text
 DROP_TAGS = [
-    "script", "style", "noscript", "template", "svg", "canvas", "iframe",
-    "nav", "header", "footer", "aside", "form", "button", "select", "input", "textarea", "address",
+    "script",
+    "style",
+    "noscript",
+    "template",
+    "svg",
+    "canvas",
+    "iframe",
+    "nav",
+    "header",
+    "footer",
+    "aside",
+    "form",
+    "button",
+    "select",
+    "input",
+    "textarea",
+    "address",
 ]
 # ARIA roles used for menus, site headers and footers
 DROP_ROLES = {"navigation", "banner", "contentinfo", "search", "complementary", "dialog"}
@@ -31,12 +47,39 @@ BOILERPLATE = re.compile(
 PROTECTED = {"html", "body", "main", "article"}
 # Where the real content usually lives, most specific first
 MAIN_SELECTORS = [
-    "//main", "//article", "//*[@role='main']", "//*[@id='main-content']",
-    "//*[@id='mw-content-text']", "//*[@id='bodyContent']", "//*[@id='content']",
+    "//main",
+    "//article",
+    "//*[@role='main']",
+    "//*[@id='main-content']",
+    "//*[@id='mw-content-text']",
+    "//*[@id='bodyContent']",
+    "//*[@id='content']",
 ]
 BLOCK_TAGS = {
-    "p", "div", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "br", "tr", "td", "th",
-    "pre", "section", "dd", "dt", "dl", "blockquote", "table", "figcaption", "hr",
+    "p",
+    "div",
+    "li",
+    "ul",
+    "ol",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "br",
+    "tr",
+    "td",
+    "th",
+    "pre",
+    "section",
+    "dd",
+    "dt",
+    "dl",
+    "blockquote",
+    "table",
+    "figcaption",
+    "hr",
 }
 # Words the page itself marks as important: bold, italic, underlined, and sub-headings of the main content.
 # The ranker gives a small bonus to a query word found here (supervisor's request, December 2026).
@@ -44,10 +87,14 @@ EMPHASIS_TAGS = ("b", "strong", "i", "em", "u", "h2", "h3", "h4")
 MAX_EMPHASIS_CHARS = 20000
 # The picture shown next to a result: the page's own share image (og:image), else the first real picture of its
 # main content. Logos, icons and tiny images are skipped.
-IMAGE_METAS = ["//meta[@property='og:image']/@content", "//meta[@property='og:image:url']/@content",
-               "//meta[@name='twitter:image']/@content", "//link[@rel='image_src']/@href"]
+IMAGE_METAS = [
+    "//meta[@property='og:image']/@content",
+    "//meta[@property='og:image:url']/@content",
+    "//meta[@name='twitter:image']/@content",
+    "//link[@rel='image_src']/@href",
+]
 NOT_A_PICTURE = re.compile(r"logo|icon|avatar|sprite|badge|spinner|pixel|blank|emoji|button|banner", re.IGNORECASE)
-MIN_IMAGE_SIDE = 80                    # pixels, when the page states the size
+MIN_IMAGE_SIDE = 80  # pixels, when the page states the size
 TRACKING_PARAMS = re.compile(r"^(utm_\w+|fbclid|gclid|mc_cid|mc_eid|ref|source)$", re.IGNORECASE)
 
 
@@ -69,12 +116,12 @@ def _drop_between_comments(doc, start_text, end_text):
                 break
             doomed.append(node)
             node = node.getnext()
-        if end is None:                      # no closing comment: leave the page untouched
+        if end is None:  # no closing comment: leave the page untouched
             continue
-        keep_tail = end.tail                 # text after the closing comment is real content
+        keep_tail = end.tail  # text after the closing comment is real content
         before = start.getprevious()
         for el in doomed + [end]:
-            parent.remove(el)                # in lxml the tail text goes with the element
+            parent.remove(el)  # in lxml the tail text goes with the element
         if keep_tail:
             if before is not None:
                 before.tail = (before.tail or "") + keep_tail
@@ -92,8 +139,9 @@ def canonicalize(url):
     if port and not ((scheme == "http" and port == 80) or (scheme == "https" and port == 443)):
         host = f"{host}:{port}"
     path = parts.path or "/"
-    query = urlencode(sorted((k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
-                             if not TRACKING_PARAMS.match(k)))
+    query = urlencode(
+        sorted((k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not TRACKING_PARAMS.match(k))
+    )
     return urlunsplit((scheme, host, path, query, ""))
 
 
@@ -145,7 +193,7 @@ def _emphasis_text(main):
     parts = []
     for el in main.iter(*EMPHASIS_TAGS):
         if any(parent.tag in EMPHASIS_TAGS for parent in el.iterancestors()):
-            continue                          # <b><i>word</i></b>: count the word once
+            continue  # <b><i>word</i></b>: count the word once
         value = re.sub(r"\s+", " ", el.text_content()).strip()
         if value:
             parts.append(value)
@@ -237,21 +285,26 @@ def extract_page(html, url, min_words=MIN_WORDS):
         return None
 
     title = _first_text(doc, ["//title", "//meta[@property='og:title']/@content", "//h1"])
-    description = _first_text(doc, [
-        "//meta[@name='description']/@content",
-        "//meta[@property='og:description']/@content",
-    ])
+    description = _first_text(
+        doc,
+        [
+            "//meta[@name='description']/@content",
+            "//meta[@property='og:description']/@content",
+        ],
+    )
     language = (doc.get("lang") or doc.get("xml:lang") or "").split("-")[0].lower() or "unknown"
 
     image = ""
-    for xp in IMAGE_METAS:              # read before cleaning: <head> is untouched by it
+    for xp in IMAGE_METAS:  # read before cleaning: <head> is untouched by it
         for value in doc.xpath(xp):
             image = image or _usable_image(value, url)
     text, emphasis, picture = _main_content(doc, base_url=url)
     if len(text.split()) < min_words:
         # Some themes (e.g. Read the Docs) put the article inside a wrapper whose class looks like
         # navigation ("wy-nav-content"). Try again, this time protecting the main area and its parents.
-        retry, retry_emphasis, retry_picture = _main_content(lxml.html.fromstring(html), protect_main=True, base_url=url)
+        retry, retry_emphasis, retry_picture = _main_content(
+            lxml.html.fromstring(html), protect_main=True, base_url=url
+        )
         if len(retry.split()) > len(text.split()):
             text, emphasis, picture = retry, retry_emphasis, retry_picture
     word_count = len(text.split())
@@ -293,7 +346,7 @@ def site_icon(html, url):
         sizes = [int(n) for n in re.findall(r"(\d+)x\d+", link.get("sizes") or "")]
         size = max(sizes) if sizes else (180 if rel.startswith("apple") else 32)
         if "any" in (link.get("sizes") or "") or href.lower().endswith(".svg"):
-            size = max(size, 120)                       # a drawing scales to any size
+            size = max(size, 120)  # a drawing scales to any size
         rank = (size, rel.startswith("apple"))
         if best_rank is None or rank > best_rank:
             best, best_rank = href, rank

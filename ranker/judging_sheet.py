@@ -19,6 +19,7 @@ results that are new in the top 10 need judging:
 A row keeps an old label only when the same query returned the same page (same URL); its `judge` column then says
 which judge it came from, followed by "(reused)".
 """
+
 import argparse
 import csv
 import json
@@ -27,15 +28,17 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-COLUMNS = ["query_id", "query", "rank", "page_id", "score", "site", "title", "url", "relevant_if",
-           "relevant", "judge"]
+COLUMNS = ["query_id", "query", "rank", "page_id", "score", "site", "title", "url", "relevant_if", "relevant", "judge"]
 
 
 def load_judgments(sheet):
     """{(query_id, url): (relevant, judge)} for every row of a sheet judged 0 or 1."""
     with open(sheet, newline="", encoding="utf-8") as fh:
-        return {(row["query_id"], row["url"]): (row["relevant"].strip(), row.get("judge", "").strip())
-                for row in csv.DictReader(fh) if row["relevant"].strip() in ("0", "1")}
+        return {
+            (row["query_id"], row["url"]): (row["relevant"].strip(), row.get("judge", "").strip())
+            for row in csv.DictReader(fh)
+            if row["relevant"].strip() in ("0", "1")
+        }
 
 
 def reuse_judgments(rows, judgments):
@@ -60,9 +63,21 @@ def build(out, queries_file, database_url, reuse=None):
         for q in queries:
             total, results = search_page(connection, q["query"], page=1, per_page=10)
             for position, r in enumerate(results, 1):
-                rows.append({"query_id": q["id"], "query": q["query"], "rank": position, "page_id": r["id"],
-                             "score": f"{r['score']:.4f}", "site": r["site"], "title": r["title"], "url": r["url"],
-                             "relevant_if": q.get("relevant_if", ""), "relevant": "", "judge": ""})
+                rows.append(
+                    {
+                        "query_id": q["id"],
+                        "query": q["query"],
+                        "rank": position,
+                        "page_id": r["id"],
+                        "score": f"{r['score']:.4f}",
+                        "site": r["site"],
+                        "title": r["title"],
+                        "url": r["url"],
+                        "relevant_if": q.get("relevant_if", ""),
+                        "relevant": "",
+                        "judge": "",
+                    }
+                )
             print(f"{q['id']}  {q['query']:<40} {total:>5} pages, top {len(results)} saved")
     reused = reuse_judgments(rows, load_judgments(reuse)) if reuse else 0
     with open(out, "w", newline="", encoding="utf-8") as fh:

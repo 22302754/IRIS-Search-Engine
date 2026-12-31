@@ -54,9 +54,7 @@ def _rank_with_connection(query_frequencies, k, connection):
         term_ids = list(term_weights)
         idfs = [term_weights[term_id][0] for term_id in term_ids]
         query_tfs = [term_weights[term_id][1] for term_id in term_ids]
-        query_norm = math.sqrt(
-            sum((idf * query_tf) ** 2 for idf, query_tf in zip(idfs, query_tfs))
-        )
+        query_norm = math.sqrt(sum((idf * query_tf) ** 2 for idf, query_tf in zip(idfs, query_tfs)))
         if query_norm == 0:
             return []
 

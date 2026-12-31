@@ -3,23 +3,40 @@
 Runs only when IRIS_TEST_DATABASE_URL points to a throw-away PostgreSQL database (it does in GitHub Actions).
 Everything happens in a separate schema `iris_e2e`, which is dropped afterwards, so no real table is touched.
 """
+
 import os
-from urllib.parse import urlencode, urlsplit, urlunsplit, parse_qsl
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import pytest
 
 from web import app as web_app
 
 PAGES = [  # (url, site, title, text)
-    ("https://e2e.test/inverted-index", "wikipedia", "Inverted index",
-     "An inverted index maps every term to the pages that contain it. Search engines build an inverted index "
-     "so a query only reads the postings of its own terms."),
-    ("https://e2e.test/crawler", "wikipedia", "Web crawler",
-     "A web crawler downloads pages, follows links and obeys robots.txt. The crawler feeds the index."),
-    ("https://e2e.test/flask", "flask-docs", "Flask blueprints",
-     "Blueprints organise a Flask application into parts. Each blueprint registers its own routes."),
-    ("https://e2e.test/staff", "ciu", "Assoc. Prof. Dr. Tolga YIRTICI | CIU",
-     "Tolga Yırtıcı teaches in the computer engineering department. Research on sign language recognition."),
+    (
+        "https://e2e.test/inverted-index",
+        "wikipedia",
+        "Inverted index",
+        "An inverted index maps every term to the pages that contain it. Search engines build an inverted index "
+        "so a query only reads the postings of its own terms.",
+    ),
+    (
+        "https://e2e.test/crawler",
+        "wikipedia",
+        "Web crawler",
+        "A web crawler downloads pages, follows links and obeys robots.txt. The crawler feeds the index.",
+    ),
+    (
+        "https://e2e.test/flask",
+        "flask-docs",
+        "Flask blueprints",
+        "Blueprints organise a Flask application into parts. Each blueprint registers its own routes.",
+    ),
+    (
+        "https://e2e.test/staff",
+        "ciu",
+        "Assoc. Prof. Dr. Tolga YIRTICI | CIU",
+        "Tolga Yırtıcı teaches in the computer engineering department. Research on sign language recognition.",
+    ),
 ]
 
 
@@ -47,11 +64,14 @@ def e2e_database(monkeypatch):
     with psycopg2.connect(url) as conn, conn.cursor() as cur:
         cur.execute(schema_sql)
         for page_url, site, title, text in PAGES:
-            cur.execute("INSERT INTO pages (url, site, title, text, word_count, content_hash) "
-                        "VALUES (%s, %s, %s, %s, %s, md5(%s))", (page_url, site, title, text, len(text.split()), text))
+            cur.execute(
+                "INSERT INTO pages (url, site, title, text, word_count, content_hash) "
+                "VALUES (%s, %s, %s, %s, %s, md5(%s))",
+                (page_url, site, title, text, len(text.split()), text),
+            )
 
     monkeypatch.setenv("DATABASE_URL", url)
-    monkeypatch.setattr(web_app, "_POOL", None)          # the web app opens a fresh pool on this database
+    monkeypatch.setattr(web_app, "_POOL", None)  # the web app opens a fresh pool on this database
     monkeypatch.setitem(web_app.app.config, "SEARCH_PROVIDER", None)
     yield url
     if web_app._POOL is not None:
@@ -72,7 +92,7 @@ def test_index_then_search_returns_the_expected_first_result(e2e_database):
     assert payload["total"] == 1
     assert payload["results"][0]["url"] == "https://e2e.test/inverted-index"
     assert payload["results"][0]["matched_terms"] == {"index": 2, "invert": 2}
-    assert "<strong>" not in payload["results"][0]["snippet"]          # JSON stays plain text
+    assert "<strong>" not in payload["results"][0]["snippet"]  # JSON stays plain text
 
     # Turkish name typed without Turkish letters; the title bonus puts the staff page first
     assert client.get("/search?q=tolga+yirtici").get_json()["results"][0]["url"] == "https://e2e.test/staff"
@@ -103,9 +123,11 @@ def test_incremental_build_picks_up_a_new_page(e2e_database):
     build_index(e2e_database, force_full=True)
     with psycopg2.connect(e2e_database) as conn, conn.cursor() as cur:
         text = "PostgreSQL stores the postings of the inverted index in a table."
-        cur.execute("INSERT INTO pages (url, site, title, text, word_count, content_hash) "
-                    "VALUES ('https://e2e.test/postgres', 'postgresql-docs', 'Postings table', %s, 11, md5(%s))",
-                    (text, text))
+        cur.execute(
+            "INSERT INTO pages (url, site, title, text, word_count, content_hash) "
+            "VALUES ('https://e2e.test/postgres', 'postgresql-docs', 'Postings table', %s, 11, md5(%s))",
+            (text, text),
+        )
     result = build_index(e2e_database)
     assert result["mode"] == "incremental" and result["changed_pages"] == 1
     payload = web_app.app.test_client().get("/search?q=postings+table").get_json()
@@ -121,8 +143,10 @@ def test_emphasized_words_reach_the_index_the_ranking_and_the_database_page(e2e_
         cur.execute("UPDATE pages SET emphasis = 'Web crawler' WHERE url = 'https://e2e.test/crawler'")
     build_index(e2e_database, force_full=True)
     with psycopg2.connect(e2e_database) as conn, conn.cursor() as cur:
-        cur.execute("SELECT t.term, p.emph FROM postings AS p JOIN terms AS t ON t.id = p.term_id "
-                    "JOIN pages AS pg ON pg.id = p.page_id WHERE pg.url = 'https://e2e.test/crawler' AND p.emph > 0")
+        cur.execute(
+            "SELECT t.term, p.emph FROM postings AS p JOIN terms AS t ON t.id = p.term_id "
+            "JOIN pages AS pg ON pg.id = p.page_id WHERE pg.url = 'https://e2e.test/crawler' AND p.emph > 0"
+        )
         assert dict(cur.fetchall()) == {"web": 1, "crawler": 1}
         cur.execute("SELECT id FROM pages WHERE url = 'https://e2e.test/crawler'")
         page_id = cur.fetchone()[0]
@@ -133,10 +157,10 @@ def test_emphasized_words_reach_the_index_the_ranking_and_the_database_page(e2e_
 
     page = client.get(f"/database?id={page_id}").get_data(as_text=True)
     assert "https://e2e.test/crawler" in page and "<b>crawler</b>" in page and "postings" in page
-    assert client.get("/database").status_code == 200                       # default example page
+    assert client.get("/database").status_code == 200  # default example page
     assert client.get("/database?id=99999").status_code == 404
     how = client.get("/how-it-works").get_data(as_text=True)
-    assert "Index terms" in how                                              # live numbers of the collection
+    assert "Index terms" in how  # live numbers of the collection
 
 
 def test_result_pictures_skip_logos_shared_by_many_pages(e2e_database):
@@ -145,16 +169,20 @@ def test_result_pictures_skip_logos_shared_by_many_pages(e2e_database):
     from indexer.build import build_index
 
     with psycopg2.connect(e2e_database) as conn, conn.cursor() as cur:
-        cur.execute("UPDATE pages SET image_url = 'https://e2e.test/crawler.jpg' WHERE url = 'https://e2e.test/crawler'")
-        for i in range(6):                                  # a logo used by six pages
+        cur.execute(
+            "UPDATE pages SET image_url = 'https://e2e.test/crawler.jpg' WHERE url = 'https://e2e.test/crawler'"
+        )
+        for i in range(6):  # a logo used by six pages
             text = f"Logo page {i} about the inverted football index."
-            cur.execute("INSERT INTO pages (url, site, title, text, word_count, content_hash, image_url) "
-                        "VALUES (%s, 'wikipedia', %s, %s, 7, md5(%s), 'https://e2e.test/logo.png')",
-                        (f"https://e2e.test/logo-{i}", f"Logo page {i}", text, text))
+            cur.execute(
+                "INSERT INTO pages (url, site, title, text, word_count, content_hash, image_url) "
+                "VALUES (%s, 'wikipedia', %s, %s, 7, md5(%s), 'https://e2e.test/logo.png')",
+                (f"https://e2e.test/logo-{i}", f"Logo page {i}", text, text),
+            )
     build_index(e2e_database, force_full=True)
     client = web_app.app.test_client()
     first = client.get("/search?q=web+crawler").get_json()["results"][0]
-    assert first["image"] == f"/img/{first['id']}.webp"       # served by IRIS, see test_pictures_come_from_iris
+    assert first["image"] == f"/img/{first['id']}.webp"  # served by IRIS, see test_pictures_come_from_iris
     assert all(r["image"] is None for r in client.get("/search?q=football").get_json()["results"])
     page = client.get(f"/database?id=1").get_data(as_text=True)
     assert "image_url" in page
@@ -169,7 +197,7 @@ def test_searching_a_web_address_finds_the_page_at_it(e2e_database):
     assert exact["total"] == 1 and exact["results"][0]["url"] == "https://e2e.test/crawler"
     assert exact["results"][0]["score"] == 1.0
     everything = client.get("/search?q=https://e2e.test").get_json()
-    assert everything["total"] == len(PAGES)                         # every page at that address
+    assert everything["total"] == len(PAGES)  # every page at that address
     html = client.get("/results?q=https://e2e.test/crawler").get_data(as_text=True)
     assert "Exact address" in html and "This is a web address" in html
     # an address with no crawled page falls back to an ordinary search of its words
@@ -199,9 +227,10 @@ def test_suggestions_complete_the_last_word_from_the_page_text(e2e_database):
     web_app._SUGGEST_CACHE.clear()
     with connection.cursor() as cursor:
         from ranker.suggest import suggest
+
         assert suggest(cursor, "regi", sites=["wikipedia"]) == []
         cursor.execute("INSERT INTO site_owners (owner, site) VALUES ('me', 'flask-docs')")
-        delete_site(cursor, "flask-docs", "me")                    # a deleted website takes its words along
+        delete_site(cursor, "flask-docs", "me")  # a deleted website takes its words along
         cursor.execute("SELECT count(*) FROM site_words WHERE site = 'flask-docs'")
         assert cursor.fetchone()[0] == 0
     connection.close()
@@ -232,8 +261,11 @@ def test_a_result_without_a_picture_shows_its_websites_icon(e2e_database, monkey
         set_site_icon(cursor, "wikipedia", "https://e2e.test/static/apple-touch/wikipedia.png")
     web_app._ICONS["at"] = 0
     fetched = []
-    monkeypatch.setattr(image_proxy, "fetch", lambda url, allow_private=False, box=None: fetched.append(url) or
-                        ("image/png", b"\x89PNG fake"))
+    monkeypatch.setattr(
+        image_proxy,
+        "fetch",
+        lambda url, allow_private=False, box=None: fetched.append(url) or ("image/png", b"\x89PNG fake"),
+    )
     client = web_app.app.test_client()
     result = client.get("/search?q=inverted+index").get_json()["results"][0]
     assert result["image"] is None and result["icon"] == f"/icon/{result['id']}.webp"
@@ -255,13 +287,15 @@ def test_pictures_come_from_iris_and_never_from_a_private_address(e2e_database, 
     from web import image_proxy
 
     with psycopg2.connect(e2e_database) as conn, conn.cursor() as cur:
-        cur.execute("UPDATE pages SET image_url = 'http://127.0.0.1:5432/secret.png' WHERE url = 'https://e2e.test/crawler'")
+        cur.execute(
+            "UPDATE pages SET image_url = 'http://127.0.0.1:5432/secret.png' WHERE url = 'https://e2e.test/crawler'"
+        )
     build_index(e2e_database, force_full=True)
     image_proxy.clear()
     client = web_app.app.test_client()
     result = client.get("/search?q=web+crawler").get_json()["results"][0]
     assert result["image"].startswith("/img/")
-    assert client.get(result["image"]).status_code == 404           # a local address is never fetched
+    assert client.get(result["image"]).status_code == 404  # a local address is never fetched
     assert image_proxy.fetch("http://169.254.169.254/latest/meta-data") is None
     assert image_proxy.fetch("file:///etc/passwd") is None
     monkeypatch.setattr(image_proxy, "_download", lambda url, allow_private: ("image/svg+xml", b"<svg/>"))
@@ -271,6 +305,7 @@ def test_pictures_come_from_iris_and_never_from_a_private_address(e2e_database, 
     assert answer.headers["X-Content-Type-Options"] == "nosniff"
     assert client.get("/img/999999").status_code == 404
 
+
 def test_a_word_on_every_page_of_the_only_website_is_found(e2e_database):
     import psycopg2
 
@@ -279,10 +314,16 @@ def test_a_word_on_every_page_of_the_only_website_is_found(e2e_database):
     with psycopg2.connect(e2e_database) as connection, connection.cursor() as cursor:
         cursor.execute("DELETE FROM pages")
         for i in range(3):
-            cursor.execute("INSERT INTO pages (url, site, title, text, word_count, content_hash) VALUES "
-                           "(%s, 'python-docs', %s, %s, 5, md5(%s))",
-                           (f"https://e2e.test/py{i}", f"Part {i}", f"python tutorial part {i} python",
-                            f"python tutorial part {i} python"))
+            cursor.execute(
+                "INSERT INTO pages (url, site, title, text, word_count, content_hash) VALUES "
+                "(%s, 'python-docs', %s, %s, 5, md5(%s))",
+                (
+                    f"https://e2e.test/py{i}",
+                    f"Part {i}",
+                    f"python tutorial part {i} python",
+                    f"python tutorial part {i} python",
+                ),
+            )
     build_index(e2e_database, force_full=True)
     assert web_app.app.test_client().get("/search?q=python").get_json()["total"] == 3
 
@@ -295,11 +336,13 @@ def test_a_page_committed_while_the_index_is_updated_is_not_missed(e2e_database)
     from indexer.build import build_index
 
     build_index(e2e_database, force_full=True)
-    writer = psycopg2.connect(e2e_database)                    # another job's crawler, in the middle of a batch
+    writer = psycopg2.connect(e2e_database)  # another job's crawler, in the middle of a batch
     with writer.cursor() as cursor:
-        cursor.execute("INSERT INTO pages (url, site, title, text, word_count, content_hash, updated_at) VALUES "
-                       "('https://e2e.test/late', 'late', 'Late page', 'zeppelin airship', 2, 'x', now())")
-    build_index(e2e_database)                                  # cannot see the page yet
+        cursor.execute(
+            "INSERT INTO pages (url, site, title, text, word_count, content_hash, updated_at) VALUES "
+            "('https://e2e.test/late', 'late', 'Late page', 'zeppelin airship', 2, 'x', now())"
+        )
+    build_index(e2e_database)  # cannot see the page yet
     writer.commit()
     writer.close()
     result = build_index(e2e_database)
@@ -317,12 +360,15 @@ def test_two_index_updates_at_once_wait_for_each_other(e2e_database):
     build_index(e2e_database, force_full=True)
     with psycopg2.connect(e2e_database) as connection, connection.cursor() as cursor:
         for i in range(20):
-            cursor.execute("INSERT INTO pages (url, site, title, text, word_count, content_hash) VALUES "
-                           "(%s, 'many', %s, %s, 3, md5(%s))", (f"https://e2e.test/m{i}", f"M {i}",
-                                                                f"crawler page number{i}", str(i)))
+            cursor.execute(
+                "INSERT INTO pages (url, site, title, text, word_count, content_hash) VALUES "
+                "(%s, 'many', %s, %s, 3, md5(%s))",
+                (f"https://e2e.test/m{i}", f"M {i}", f"crawler page number{i}", str(i)),
+            )
     errors = []
-    threads = [threading.Thread(target=lambda: errors.append(None) if build_index(e2e_database) else None)
-               for _ in range(3)]
+    threads = [
+        threading.Thread(target=lambda: errors.append(None) if build_index(e2e_database) else None) for _ in range(3)
+    ]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -333,8 +379,7 @@ def test_two_index_updates_at_once_wait_for_each_other(e2e_database):
     build_index(e2e_database, force_full=True)
     with psycopg2.connect(e2e_database) as connection, connection.cursor() as cursor:
         cursor.execute("SELECT count(*), sum(tf) FROM postings")
-        assert cursor.fetchone() == together                    # same index as one build from scratch
-
+        assert cursor.fetchone() == together  # same index as one build from scratch
 
 
 def test_a_big_picture_is_sent_small(monkeypatch):

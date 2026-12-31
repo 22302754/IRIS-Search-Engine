@@ -33,6 +33,7 @@ Hand-calculated example (weights as in the indexer: w = tf * ln(1 + N / df), sco
         page 2: (a*a)        / (1.295831 * 1.661746) = 0.389900
         order: 3, 2
 """
+
 import math
 import os
 
@@ -43,12 +44,12 @@ from ranker.rank import rank
 
 DOCS = [(1, "web crawler web"), (2, "web index"), (3, "index rank rank")]
 
-A = math.log(1 + 3 / 2)      # idf of web and index
-B = math.log(1 + 3)          # idf of crawler and rank
-NORM_1 = math.sqrt((2 * A) ** 2 + B ** 2)
-NORM_2 = math.sqrt(A ** 2 + A ** 2)
-NORM_3 = math.sqrt(A ** 2 + (2 * B) ** 2)
-Q_NORM = math.sqrt(A ** 2 + B ** 2)
+A = math.log(1 + 3 / 2)  # idf of web and index
+B = math.log(1 + 3)  # idf of crawler and rank
+NORM_1 = math.sqrt((2 * A) ** 2 + B**2)
+NORM_2 = math.sqrt(A**2 + A**2)
+NORM_3 = math.sqrt(A**2 + (2 * B) ** 2)
+Q_NORM = math.sqrt(A**2 + B**2)
 
 
 # ------------------------------------------------------------------ in-memory stand-in for the DB
@@ -81,8 +82,11 @@ class MemoryCursor:
             for term_id, idf, query_tf in zip(term_ids, idfs, query_tfs):
                 for page_id, tf in self.db.postings.get(term_id, []):
                     dots[page_id] = dots.get(page_id, 0.0) + tf * idf * idf * query_tf
-            scored = [(pid, dot / (self.db.norms[pid] * query_norm))
-                      for pid, dot in dots.items() if self.db.norms.get(pid, 0) > 0]
+            scored = [
+                (pid, dot / (self.db.norms[pid] * query_norm))
+                for pid, dot in dots.items()
+                if self.db.norms.get(pid, 0) > 0
+            ]
             scored.sort(key=lambda row: (-row[1], row[0]))
             self.rows = scored[:limit] if limit is not None else scored
         else:
@@ -122,16 +126,18 @@ def postgres_connection(docs):
     with conn.cursor() as cur:
         cur.execute("CREATE TEMP TABLE pages (id INTEGER PRIMARY KEY, text TEXT)")
         cur.execute("CREATE TEMP TABLE terms (id SERIAL PRIMARY KEY, term TEXT UNIQUE, doc_freq INTEGER)")
-        cur.execute("CREATE TEMP TABLE postings (term_id INTEGER, page_id INTEGER, tf INTEGER, "
-                    "PRIMARY KEY (term_id, page_id))")
+        cur.execute(
+            "CREATE TEMP TABLE postings (term_id INTEGER, page_id INTEGER, tf INTEGER, PRIMARY KEY (term_id, page_id))"
+        )
         cur.execute("CREATE TEMP TABLE page_norms (page_id INTEGER PRIMARY KEY, norm DOUBLE PRECISION)")
         cur.executemany("INSERT INTO pages VALUES (%s, %s)", docs)
         for term, df in sorted(document_frequencies.items()):
             cur.execute("INSERT INTO terms (term, doc_freq) VALUES (%s, %s) RETURNING id", (term, df))
             term_id = cur.fetchone()[0]
-            cur.executemany("INSERT INTO postings VALUES (%s, %s, %s)",
-                            [(term_id, pid, counts[term]) for pid, counts in term_frequencies.items()
-                             if term in counts])
+            cur.executemany(
+                "INSERT INTO postings VALUES (%s, %s, %s)",
+                [(term_id, pid, counts[term]) for pid, counts in term_frequencies.items() if term in counts],
+            )
         cur.executemany("INSERT INTO page_norms VALUES (%s, %s)", list(norms.items()))
     return conn
 
@@ -143,7 +149,7 @@ def db(request):
     else:
         conn = postgres_connection(DOCS)
         yield conn
-        conn.close()                # temporary tables disappear here
+        conn.close()  # temporary tables disappear here
 
 
 # ------------------------------------------------------------------ the hand-calculated example
@@ -158,15 +164,15 @@ def test_index_matches_the_hand_calculation():
 def test_query_web_crawler_exact_scores_and_order(db):
     results = rank("web crawler", connection=db)
 
-    assert [page_id for page_id, _ in results] == [1, 2]          # page 3 has no query word
+    assert [page_id for page_id, _ in results] == [1, 2]  # page 3 has no query word
     assert results[0][1] == pytest.approx((2 * A * A + B * B) / (NORM_1 * Q_NORM))
     assert results[1][1] == pytest.approx((A * A) / (NORM_2 * Q_NORM))
-    assert results[0][1] == pytest.approx(0.943047, abs=1e-6)     # the hand-worked values
+    assert results[0][1] == pytest.approx(0.943047, abs=1e-6)  # the hand-worked values
     assert results[1][1] == pytest.approx(0.389900, abs=1e-6)
 
 
 def test_query_ranking_index_exact_scores_and_order(db):
-    results = rank("ranking index", connection=db)                # "ranking" -> "rank"
+    results = rank("ranking index", connection=db)  # "ranking" -> "rank"
 
     assert [page_id for page_id, _ in results] == [3, 2]
     assert results[0][1] == pytest.approx((2 * B * B + A * A) / (NORM_3 * Q_NORM))

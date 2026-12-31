@@ -1,16 +1,19 @@
 """Snippet around the first query word, and highlighting of the query words on the results page."""
+
 from web.app import _snippet, app, highlight
 
-
-TEXT = " ".join(f"w{i}" for i in range(50)) + " The inverted indexes of a search engine " + \
-       " ".join(f"x{i}" for i in range(50))
+TEXT = (
+    " ".join(f"w{i}" for i in range(50))
+    + " The inverted indexes of a search engine "
+    + " ".join(f"x{i}" for i in range(50))
+)
 
 
 def test_snippet_starts_near_the_first_query_word():
     snippet = _snippet("", TEXT, "inverted index")
     words = snippet.replace("… ", "").replace(" …", "").split()
     assert len(words) == 30
-    assert words.index("inverted") == 10          # the 10 words before it are kept
+    assert words.index("inverted") == 10  # the 10 words before it are kept
     assert snippet.startswith("… ") and snippet.endswith(" …")
 
 
@@ -34,8 +37,13 @@ def test_highlight_bolds_query_words_and_escapes_html():
 
 
 def test_results_page_shows_bold_query_words(monkeypatch):
-    record = {"id": 1, "title": "Inverted index", "url": "https://example.com/ii",
-              "snippet": "An inverted index maps terms to pages.", "score": 0.9}
+    record = {
+        "id": 1,
+        "title": "Inverted index",
+        "url": "https://example.com/ii",
+        "snippet": "An inverted index maps terms to pages.",
+        "score": 0.9,
+    }
     monkeypatch.setitem(app.config, "SEARCH_PROVIDER", lambda query: [record])
     page = app.test_client().get("/results?q=inverted+index").get_data(as_text=True)
     assert "<strong>inverted</strong>" in page

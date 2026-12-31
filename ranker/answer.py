@@ -18,6 +18,7 @@ It is extractive question answering built on the search engine itself, with no o
 
 Every sentence is copied from a real page, so the assistant never writes anything the crawled pages do not say.
 """
+
 import math
 import re
 from collections import Counter
@@ -25,12 +26,12 @@ from collections import Counter
 from preprocessing.preprocess import preprocess
 from ranker.explain import final_score, is_navigation_page, title_share, url_share
 
-TOP_PAGES = 5            # pages read for sentences
-MAX_SENTENCES = 3        # sentences in one answer
-MAX_PER_PAGE = 2         # from one page at most
-MIN_COVERAGE = 0.6       # share of the known question words a page must contain
-MIN_SENTENCE_SHARE = 0.5 # share of the question's IDF weight a sentence must contain
-TEXT_LIMIT = 40000       # characters read from each page
+TOP_PAGES = 5  # pages read for sentences
+MAX_SENTENCES = 3  # sentences in one answer
+MAX_PER_PAGE = 2  # from one page at most
+MIN_COVERAGE = 0.6  # share of the known question words a page must contain
+MIN_SENTENCE_SHARE = 0.5  # share of the question's IDF weight a sentence must contain
+TEXT_LIMIT = 40000  # characters read from each page
 MIN_CHARS, MAX_CHARS = 40, 420
 
 _PAGES_SQL = """
@@ -62,14 +63,37 @@ FROM terms AS t WHERE t.term = ANY(%s) AND t.doc_freq > 0
 _TEXT_SQL = "SELECT id, substring(text FROM 1 FOR %s) FROM pages WHERE id = ANY(%s)"
 
 _GREETINGS = {
-    "hi", "hello", "hey", "hiya", "salam", "selam", "merhaba", "thanks", "thank you", "thank", "ok", "okay",
-    "good morning", "good evening", "مرحبا", "السلام عليكم", "سلام", "اهلا", "أهلا", "شكرا", "شكراً",
+    "hi",
+    "hello",
+    "hey",
+    "hiya",
+    "salam",
+    "selam",
+    "merhaba",
+    "thanks",
+    "thank you",
+    "thank",
+    "ok",
+    "okay",
+    "good morning",
+    "good evening",
+    "مرحبا",
+    "السلام عليكم",
+    "سلام",
+    "اهلا",
+    "أهلا",
+    "شكرا",
+    "شكراً",
 }
-_DEFINITION_QUESTION = re.compile(r"^\s*(what\s+(is|are|does)|define|definition|meaning\s+of|who\s+(is|are))\b",
-                                  re.IGNORECASE)
+_DEFINITION_QUESTION = re.compile(
+    r"^\s*(what\s+(is|are|does)|define|definition|meaning\s+of|who\s+(is|are))\b", re.IGNORECASE
+)
 # "X is a/an/the ...", "X refers to ...", "X means ...": a definition, not "X is filled via ..."
-_DEFINITION_VERB = re.compile(r"\b((is|are|was)\s+(a|an|the|one|any)|refers?\s+to|means|is\s+defined\s+as|"
-                              r"(is|are)\s+called)\b", re.IGNORECASE)
+_DEFINITION_VERB = re.compile(
+    r"\b((is|are|was)\s+(a|an|the|one|any)|refers?\s+to|means|is\s+defined\s+as|"
+    r"(is|are)\s+called)\b",
+    re.IGNORECASE,
+)
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[])")
 
 
@@ -117,8 +141,8 @@ def _sentence_score(sentence, terms, idf, wants_definition, *, words=None, total
     definition = 0.0
     if wants_definition:
         verb = _DEFINITION_VERB.search(sentence)
-        subject = sentence[:verb.start()] if verb else ""
-        if verb and len(subject.split()) <= 8:          # "The inverted index is ..." answers "what is an inverted index"
+        subject = sentence[: verb.start()] if verb else ""
+        if verb and len(subject.split()) <= 8:  # "The inverted index is ..." answers "what is an inverted index"
             before = set(preprocess(subject))
             if all(term in before for term in terms):
                 definition = 0.15
@@ -148,14 +172,20 @@ def find_pages(cursor, terms, site=None, sites=None):
     for page_id, cosine, hits, emph_hits, title, url, page_site in cursor.fetchall():
         if (site and page_site != site) or (sites is not None and page_site not in sites):
             continue
-        score = final_score(cosine, title_share(terms, title), emph_hits / len(known),
-                            is_navigation_page(url, title), url_share(terms, url))
+        score = final_score(
+            cosine,
+            title_share(terms, title),
+            emph_hits / len(known),
+            is_navigation_page(url, title),
+            url_share(terms, url),
+        )
         scored.append((-hits, -score, page_id, title, url, page_site, score))
     scored.sort()
     best = scored[:TOP_PAGES]
     top = best[0][6] if best and best[0][6] > 0 else 1.0
-    return [(page_id, title or url, url, page_site, score / top)
-            for _, _, page_id, title, url, page_site, score in best], idf
+    return [
+        (page_id, title or url, url, page_site, score / top) for _, _, page_id, title, url, page_site, score in best
+    ], idf
 
 
 def answer(connection, question, site=None, sites=None):
@@ -182,8 +212,7 @@ def answer(connection, question, site=None, sites=None):
         found = sentences_of(texts.get(page_id, ""))
         for position, sentence in enumerate(found):
             words = set(preprocess(sentence))
-            scored = _sentence_score(sentence, known, idf, wants_definition,
-                                     words=words, total_weight=total_weight)
+            scored = _sentence_score(sentence, known, idf, wants_definition, words=words, total_weight=total_weight)
             if scored is None:
                 continue
             share, definition = scored
@@ -197,8 +226,16 @@ def answer(connection, question, site=None, sites=None):
     for score, sentence, page_id, title, url, page_site, words in candidates:
         if per_page[page_id] >= MAX_PER_PAGE or any(_similar_terms(words, previous) for previous in chosen_terms):
             continue
-        chosen.append({"text": sentence, "title": title, "url": url, "site": page_site, "page_id": page_id,
-                       "score": round(score, 4)})
+        chosen.append(
+            {
+                "text": sentence,
+                "title": title,
+                "url": url,
+                "site": page_site,
+                "page_id": page_id,
+                "score": round(score, 4),
+            }
+        )
         chosen_terms.append(words)
         per_page[page_id] += 1
         if len(chosen) == MAX_SENTENCES:

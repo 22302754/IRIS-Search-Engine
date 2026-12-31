@@ -1,4 +1,5 @@
 """Tests for ranker/judge_agreement.py (comparing two judges for the Precision@10 evaluation)."""
+
 import csv
 
 import pytest
@@ -15,9 +16,21 @@ def write_sheet(path, labels):
         w.writeheader()
         for qid, values in labels.items():
             for rank, value in enumerate(values, 1):
-                w.writerow({"query_id": qid, "query": f"query {qid}", "rank": rank, "page_id": f"{qid}{rank}",
-                            "score": "0.5", "site": "s", "title": f"T{rank}", "url": f"u/{qid}/{rank}",
-                            "relevant_if": "rule", "relevant": value, "judge": ""})
+                w.writerow(
+                    {
+                        "query_id": qid,
+                        "query": f"query {qid}",
+                        "rank": rank,
+                        "page_id": f"{qid}{rank}",
+                        "score": "0.5",
+                        "site": "s",
+                        "title": f"T{rank}",
+                        "url": f"u/{qid}/{rank}",
+                        "relevant_if": "rule",
+                        "relevant": value,
+                        "judge": "",
+                    }
+                )
     return path
 
 

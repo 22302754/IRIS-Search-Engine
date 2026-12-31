@@ -36,8 +36,8 @@ def test_landing_page_links_to_search(search_results):
     intro = page[intro_start:diagram_start]
 
     # supervisor (December): "Index with IRIS" + Start indexing above "Search with IRIS" + Start searching
-    index_at = intro.index(b'Index with <span>IRIS.</span>')
-    search_at = intro.index(b'Search with <span>IRIS.</span>')
+    index_at = intro.index(b"Index with <span>IRIS.</span>")
+    search_at = intro.index(b"Search with <span>IRIS.</span>")
     assert index_at < intro.index(b'<a class="landing-cta" href="/indexing">Start indexing</a>') < search_at
     assert search_at < intro.index(b'<a class="landing-cta" href="/search-engine">Start searching</a>')
 
@@ -148,7 +148,7 @@ def test_results_show_real_result_fields(search_results):
 
 
 @pytest.mark.parametrize("query", ["sis", "thesis", "registration dates"])
-def test_no_university_cards_anywhere(query, search_results):     # supervisor: IRIS starts empty
+def test_no_university_cards_anywhere(query, search_results):  # supervisor: IRIS starts empty
     response = get_page(f"/results?q={query}")
     assert response.status_code == 200
     assert b'aria-label="Official CIU results"' not in response.data
@@ -205,8 +205,9 @@ def test_results_show_backend_unavailable_state(monkeypatch):
     assert b"Search is unavailable" in response.data
     assert b'aria-label="Official CIU results"' not in response.data
 
+
 def test_very_long_query_is_answered(search_results):
-    query = " ".join(["crawler"] * 500)                     # about 4,000 characters
+    query = " ".join(["crawler"] * 500)  # about 4,000 characters
     response = get_page("/search?q=" + query.replace(" ", "+"))
     assert response.status_code == 200
     assert response.get_json()["total"] == 25
@@ -224,21 +225,29 @@ def test_search_page_is_simple_like_a_web_search_engine():
     page = get_page("/search-engine").get_data(as_text=True)
     assert 'action="/results"' in page and "data-history" in page
     assert "IRIS Search" in page and "Feeling Lucky" not in page
-    assert "<select" not in page and "All sites" not in page          # no site menu
+    assert "<select" not in page and "All sites" not in page  # no site menu
     assert "/how-it-works" in page and "/database" in page and "/history" in page
     assert "Cyprus International University" not in page and "ENGI402" not in page
 
 
 def test_suggestions_while_typing_are_clean_page_titles(monkeypatch):
-    records = [{"id": 1, "title": "Inverted index - Wikipedia", "url": "https://a", "snippet": "", "score": 1},
-               {"id": 2, "title": "5. Data Structures — Python 3 documentation", "url": "https://b", "snippet": "", "score": 1},
-               {"id": 3, "title": "Search engine indexing | Wikipedia", "url": "https://c", "snippet": "", "score": 1}]
+    records = [
+        {"id": 1, "title": "Inverted index - Wikipedia", "url": "https://a", "snippet": "", "score": 1},
+        {
+            "id": 2,
+            "title": "5. Data Structures — Python 3 documentation",
+            "url": "https://b",
+            "snippet": "",
+            "score": 1,
+        },
+        {"id": 3, "title": "Search engine indexing | Wikipedia", "url": "https://c", "snippet": "", "score": 1},
+    ]
     monkeypatch.setitem(app.config, "SEARCH_PROVIDER", lambda query: records)
     client = app.test_client()
     assert client.get("/suggest?q=ind").get_json()["suggestions"] == ["Inverted index", "Search engine indexing"]
     assert client.get("/suggest?q=inv").get_json()["suggestions"] == ["Inverted index"]
     assert client.get("/suggest?q=data").get_json()["suggestions"] == ["Data Structures"]
-    assert client.get("/suggest?q=w").get_json()["suggestions"] == []           # fewer than 2 letters
+    assert client.get("/suggest?q=w").get_json()["suggestions"] == []  # fewer than 2 letters
 
 
 def test_suggestions_rank_titles_that_start_with_the_letters_first():
@@ -246,7 +255,12 @@ def test_suggestions_rank_titles_that_start_with_the_letters_first():
 
     assert clean_title("Assoc. Prof. Dr. Tolga YIRTICI | CIU") == "Assoc. Prof. Dr. Tolga YIRTICI"
     titles = ["Search engine indexing - Wikipedia", "Index - Wikipedia", "Reindexing | Docs", "Indexes on Expressions"]
-    assert rank_suggestions(titles, "index") == ["Index", "Indexes on Expressions", "Search engine indexing", "Reindexing"]
+    assert rank_suggestions(titles, "index") == [
+        "Index",
+        "Indexes on Expressions",
+        "Search engine indexing",
+        "Reindexing",
+    ]
     assert rank_suggestions(["Inverted index - Wikipedia", "Inverted Index — Wikipedia"], "inv") == ["Inverted index"]
 
 
@@ -283,13 +297,15 @@ def test_history_page_lists_the_searches_of_this_browser():
 
 def test_sort_note_is_inside_the_results_heading(search_results):
     page = get_page("/results?q=web").get_data(as_text=True)
-    heading = page[page.index('<section class="results-intro">'):page.index("</section>")]
+    heading = page[page.index('<section class="results-intro">') : page.index("</section>")]
     assert "Sorted by score, highest first" in heading
 
 
 def test_result_with_a_picture_shows_it_and_hides_it_if_it_fails(monkeypatch):
-    records = [{"id": 1, "title": "A", "url": "https://a.test", "snippet": "a", "score": 0.9, "image": "https://a.test/p.jpg"},
-               {"id": 2, "title": "B", "url": "https://b.test", "snippet": "b", "score": 0.5}]
+    records = [
+        {"id": 1, "title": "A", "url": "https://a.test", "snippet": "a", "score": 0.9, "image": "https://a.test/p.jpg"},
+        {"id": 2, "title": "B", "url": "https://b.test", "snippet": "b", "score": 0.5},
+    ]
     monkeypatch.setitem(app.config, "SEARCH_PROVIDER", lambda query: records)
     page = get_page("/results?q=x").get_data(as_text=True)
     assert page.count('class="result-image"') == 1 and 'src="https://a.test/p.jpg"' in page

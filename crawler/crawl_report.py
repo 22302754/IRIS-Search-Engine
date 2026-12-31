@@ -6,6 +6,7 @@ Run from the repository root after a crawl:
 It reads  crawler/output/pages.jsonl  and  crawler/output/crawl_stats.json
 and writes docs/crawl-report.md
 """
+
 import argparse
 import json
 from collections import Counter, defaultdict
@@ -40,6 +41,7 @@ def load_pages(pages_file, source="auto"):
     if source in ("auto", "db") and database_url():
         try:
             import psycopg2
+
             conn = psycopg2.connect(database_url(), connect_timeout=10)
             with conn.cursor() as cur:
                 cur.execute("SELECT site, word_count, language FROM pages")
@@ -81,19 +83,25 @@ def build_report(pages_file, stats_file, source="auto"):
     out.append("")
     out.append(f"Pages counted from {origin}.")
     out.append("")
-    out.append(f"The collection holds **{total_pages:,} pages** and **{total_words:,} words** "
-               f"from **{len(per_site)} sites**.")
+    out.append(
+        f"The collection holds **{total_pages:,} pages** and **{total_words:,} words** from **{len(per_site)} sites**."
+    )
     if stats and len(run_sites) < len(config):
-        out.append(f"The last crawl covered only: {', '.join(run_sites)} (\"–\" = site not in the last crawl).")
+        out.append(f'The last crawl covered only: {", ".join(run_sites)} ("–" = site not in the last crawl).')
     if stats:
-        out.append(f"The last crawl took **{fmt_duration(stats.get('duration_seconds', 0))}**, "
-                   f"sent {stats.get('requests', 0):,} requests and finished with reason "
-                   f"`{stats.get('finish_reason', '?')}`.")
+        out.append(
+            f"The last crawl took **{fmt_duration(stats.get('duration_seconds', 0))}**, "
+            f"sent {stats.get('requests', 0):,} requests and finished with reason "
+            f"`{stats.get('finish_reason', '?')}`."
+        )
     out.append("")
 
-    out += ["## Pages per site", "",
-            "| Site | Seed URL | Pages | Avg. words / page | Total words | Target size | New (last run) | Updated (last run) | Unchanged (last run) | Download errors (last run) |",
-            "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    out += [
+        "## Pages per site",
+        "",
+        "| Site | Seed URL | Pages | Avg. words / page | Total words | Target size | New (last run) | Updated (last run) | Unchanged (last run) | Download errors (last run) |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
     for name in order:
         s = per_site.get(name, {"pages": 0, "words": 0})
         r = run_sites.get(name, {})
@@ -109,17 +117,22 @@ def build_report(pages_file, stats_file, source="auto"):
 
     def total(key):
         return sum(r.get(key, 0) for r in run_sites.values())
-    out.append(f"| **Total** | | **{total_pages:,}** | "
-               f"**{(total_words // total_pages) if total_pages else 0:,}** | **{total_words:,}** | "
-               f"**{sum(c.max_pages for c in config.values()) or total('max_pages'):,}** | **{total('new') or total('saved'):,}** | **{total('updated'):,}** | "
-               f"**{total('unchanged'):,}** | **{total('errors')}** |")
+
+    out.append(
+        f"| **Total** | | **{total_pages:,}** | "
+        f"**{(total_words // total_pages) if total_pages else 0:,}** | **{total_words:,}** | "
+        f"**{sum(c.max_pages for c in config.values()) or total('max_pages'):,}** | **{total('new') or total('saved'):,}** | **{total('updated'):,}** | "
+        f"**{total('unchanged'):,}** | **{total('errors')}** |"
+    )
     out.append("")
 
     if stats:
         out += ["## Pages not saved (last run)", "", "| Reason | Pages |", "| --- | ---: |"]
-        labels = {"thin": "Removed: old page that is now too short (only a menu or a stub)",
-                  "duplicate": "Removed: old page whose text is now a copy of another page",
-                  "gone": "Removed: old page that no longer exists (HTTP 404 / 410)"}
+        labels = {
+            "thin": "Removed: old page that is now too short (only a menu or a stub)",
+            "duplicate": "Removed: old page whose text is now a copy of another page",
+            "gone": "Removed: old page that no longer exists (HTTP 404 / 410)",
+        }
         reasons = stats.get("removed") or {}
         if not reasons and sum(r.get("deleted", 0) for r in run_sites.values()):
             reasons = {"duplicate": sum(r.get("deleted", 0) for r in run_sites.values())}
@@ -142,8 +155,15 @@ def build_report(pages_file, stats_file, source="auto"):
             out.append(f"| {lang} | {count:,} |")
         out.append("")
 
-    out += ["## How to reproduce", "", "```bash",
-            "python -m crawler.run_crawl --fresh", "python -m crawler.crawl_report", "```", ""]
+    out += [
+        "## How to reproduce",
+        "",
+        "```bash",
+        "python -m crawler.run_crawl --fresh",
+        "python -m crawler.crawl_report",
+        "```",
+        "",
+    ]
     return "\n".join(out)
 
 
@@ -152,8 +172,12 @@ def main(argv=None):
     ap.add_argument("--pages", default=str(HERE / "output" / "pages.jsonl"))
     ap.add_argument("--stats", default=str(HERE / "output" / "crawl_stats.json"))
     ap.add_argument("--out", default=str(ROOT / "docs" / "crawl-report.md"))
-    ap.add_argument("--source", choices=["auto", "db", "jsonl"], default="auto",
-                    help="where to count pages: the database if reachable (auto), only db, or only jsonl")
+    ap.add_argument(
+        "--source",
+        choices=["auto", "db", "jsonl"],
+        default="auto",
+        help="where to count pages: the database if reachable (auto), only db, or only jsonl",
+    )
     args = ap.parse_args(argv)
     report = build_report(args.pages, args.stats, args.source)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)

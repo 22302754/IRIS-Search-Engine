@@ -11,6 +11,7 @@ Checks
   4. duplicate titles       - two or more pages of one site with exactly the same title
   5. near-duplicates        - different text that is almost the same (SimHash, 64 bits, at most 6 bits apart)
 """
+
 import argparse
 import hashlib
 import re
@@ -24,7 +25,7 @@ from crawler.pipelines import database_url, read_jsonl
 ROOT = Path(__file__).resolve().parents[1]
 SHORT_WORDS, LONG_WORDS = 50, 20_000
 TEMPLATE_SHARE, TEMPLATE_MIN_PAGES, TEMPLATE_MIN_CHARS = 0.30, 20, 25
-SIMHASH_BITS, SIMHASH_MAX_DISTANCE = 64, 6   # one changed word in a page is ~4 bits; unrelated pages ~32
+SIMHASH_BITS, SIMHASH_MAX_DISTANCE = 64, 6  # one changed word in a page is ~4 bits; unrelated pages ~32
 SHOW = 15
 
 
@@ -34,6 +35,7 @@ def load_pages(source="auto", pages_file=None):
     if source in ("auto", "db") and database_url():
         try:
             import psycopg2
+
             conn = psycopg2.connect(database_url(), connect_timeout=10)
             with conn.cursor() as cur:
                 cur.execute("SELECT url, site, title, language, word_count, text FROM pages")
@@ -56,6 +58,7 @@ def unknown_language(pages):
 def size_outliers(pages, short=SHORT_WORDS, long=LONG_WORDS):
     def words(p):
         return p.get("word_count") or len((p.get("text") or "").split())
+
     return ([p for p in pages if words(p) < short], [p for p in pages if words(p) > long])
 
 
@@ -70,8 +73,9 @@ def template_lines(pages, share=TEMPLATE_SHARE, min_pages=TEMPLATE_MIN_PAGES, mi
             continue
         counts = Counter()
         for p in site_pages:
-            counts.update({line.strip() for line in (p.get("text") or "").split("\n")
-                           if len(line.strip()) >= min_chars})
+            counts.update(
+                {line.strip() for line in (p.get("text") or "").split("\n") if len(line.strip()) >= min_chars}
+            )
         for line, n in counts.items():
             if n / len(site_pages) >= share:
                 found.append((site, line, n, len(site_pages)))
@@ -84,8 +88,9 @@ def duplicate_titles(pages):
         title = (p.get("title") or "").strip()
         if title:
             groups[(p.get("site") or "?", title)].append(p["url"])
-    return sorted(((site, title, urls) for (site, title), urls in groups.items() if len(urls) > 1),
-                  key=lambda g: -len(g[2]))
+    return sorted(
+        ((site, title, urls) for (site, title), urls in groups.items() if len(urls) > 1), key=lambda g: -len(g[2])
+    )
 
 
 def simhash(text, bits=SIMHASH_BITS, max_shingles=3000):
@@ -93,13 +98,15 @@ def simhash(text, bits=SIMHASH_BITS, max_shingles=3000):
     Each shingle hash is written as a 64-character bit string; zip(*...) turns them into 64
     columns whose '1's are counted in C, which is ~50x faster than looping over the bits."""
     words = re.findall(r"\w+", (text or "").lower())
-    shingles = sorted({" ".join(words[i:i + 3]) for i in range(max(1, len(words) - 2))})
-    if len(shingles) > max_shingles:            # long pages: an even sample is enough for a fingerprint
+    shingles = sorted({" ".join(words[i : i + 3]) for i in range(max(1, len(words) - 2))})
+    if len(shingles) > max_shingles:  # long pages: an even sample is enough for a fingerprint
         step = len(shingles) / max_shingles
         shingles = [shingles[int(i * step)] for i in range(max_shingles)]
     width = f"0{bits}b"
-    rows = [format(int.from_bytes(hashlib.blake2b(sh.encode(), digest_size=bits // 8).digest(), "big"), width)
-            for sh in shingles]
+    rows = [
+        format(int.from_bytes(hashlib.blake2b(sh.encode(), digest_size=bits // 8).digest(), "big"), width)
+        for sh in shingles
+    ]
     half = len(rows) / 2
     value = 0
     for position, column in enumerate(zip(*rows)):
@@ -140,17 +147,23 @@ def build_report(pages, origin):
     titles = duplicate_titles(pages)
     near = near_duplicates(pages)
 
-    out = ["# Data-Quality Report", "",
-           f"Generated: {datetime.now().strftime('%d %B %Y, %H:%M')} · Owner: Mohammed (Crawler) · "
-           f"{len(pages):,} pages from {origin}", "",
-           "| Check | Found | What to do |", "| --- | ---: | --- |",
-           f"| Language unknown | {len(unknown)} | Re-crawl the site; stale copies are refreshed or removed |",
-           f"| Very short (< {SHORT_WORDS} words) | {len(short)} | Check the cleaner on these pages |",
-           f"| Very long (> {LONG_WORDS:,} words) | {len(long)} | Fine for TF-IDF; mention in the report |",
-           f"| Template lines (on ≥ {TEMPLATE_SHARE:.0%} of a site's pages) | {len(template)} | "
-           f"Add a cleaner rule if the line is menu or footer text |",
-           f"| Duplicate titles in one site | {len(titles)} groups | Usually different pages with a generic title |",
-           f"| Near-duplicate pages | {len(near)} pairs | Check whether one page should be skipped |", ""]
+    out = [
+        "# Data-Quality Report",
+        "",
+        f"Generated: {datetime.now().strftime('%d %B %Y, %H:%M')} · Owner: Mohammed (Crawler) · "
+        f"{len(pages):,} pages from {origin}",
+        "",
+        "| Check | Found | What to do |",
+        "| --- | ---: | --- |",
+        f"| Language unknown | {len(unknown)} | Re-crawl the site; stale copies are refreshed or removed |",
+        f"| Very short (< {SHORT_WORDS} words) | {len(short)} | Check the cleaner on these pages |",
+        f"| Very long (> {LONG_WORDS:,} words) | {len(long)} | Fine for TF-IDF; mention in the report |",
+        f"| Template lines (on ≥ {TEMPLATE_SHARE:.0%} of a site's pages) | {len(template)} | "
+        f"Add a cleaner rule if the line is menu or footer text |",
+        f"| Duplicate titles in one site | {len(titles)} groups | Usually different pages with a generic title |",
+        f"| Near-duplicate pages | {len(near)} pairs | Check whether one page should be skipped |",
+        "",
+    ]
 
     def section(title, rows):
         out.extend([f"## {title}", ""])
@@ -165,9 +178,11 @@ def build_report(pages, origin):
     section("Language unknown", [f"- {p.get('site')}: {p['url']}" for p in unknown])
     section("Very short pages", [f"- {p.get('site')}: {p.get('word_count')} words – {p['url']}" for p in short])
     section("Very long pages", [f"- {p.get('site')}: {p.get('word_count'):,} words – {p['url']}" for p in long])
-    section("Template lines", [f"- {site}: on {n} of {total} pages ({n / total:.0%}) – \"{line[:100]}\""
-                               for site, line, n, total in template])
-    section("Duplicate titles", [f"- {site}: \"{title[:80]}\" × {len(urls)}" for site, title, urls in titles])
+    section(
+        "Template lines",
+        [f'- {site}: on {n} of {total} pages ({n / total:.0%}) – "{line[:100]}"' for site, line, n, total in template],
+    )
+    section("Duplicate titles", [f'- {site}: "{title[:80]}" × {len(urls)}' for site, title, urls in titles])
     section("Near-duplicate pages", [f"- {d} bits apart: {a}  ↔  {b}" for a, b, d in near])
     out.append(f"Checked in {time.time() - started:.1f} s with `python3 -m infra.check_quality`.")
     return "\n".join(out) + "\n", unknown + short

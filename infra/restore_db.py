@@ -9,6 +9,7 @@ Safety rules
   * restoring into the same database the backup came from also needs --force.
 After loading, the row counts are compared with the backup's manifest.
 """
+
 import argparse
 import gzip
 import json
@@ -28,7 +29,7 @@ def restore(folder, url=None, force=False):
     tables = [t for t in TABLES if t in manifest["tables"]]
     conn = connect(url)
     with conn.cursor() as cur:
-        cur.execute((folder / "schema.sql").read_text(encoding="utf-8"))   # creates missing tables only
+        cur.execute((folder / "schema.sql").read_text(encoding="utf-8"))  # creates missing tables only
         not_empty = []
         for table in tables:
             cur.execute(f"SELECT count(*) FROM {table}")
@@ -47,8 +48,10 @@ def restore(folder, url=None, force=False):
                 fh.seek(0)
                 cur.copy_expert(f"COPY {table} ({header}) FROM STDIN WITH CSV HEADER", fh)
             if table_exists(cur, table) and table in ("pages", "terms"):
-                cur.execute(f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
-                            f"COALESCE((SELECT max(id) FROM {table}), 1))")
+                cur.execute(
+                    f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
+                    f"COALESCE((SELECT max(id) FROM {table}), 1))"
+                )
 
         ok = True
         for table in tables:

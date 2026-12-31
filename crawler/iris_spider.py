@@ -20,6 +20,7 @@ for changes, and raising a limit adds exactly the difference as new pages.
 Do not run this file directly. Run from the repository root:
     python -m crawler.run_crawl
 """
+
 import json
 import re
 import time
@@ -91,16 +92,18 @@ def load_rules(seeds_file, sites_file, only=None, max_pages=None):
         if only and name not in only:
             continue
         allow = site.get("allow") or ["^" + re.escape(parts.path or "/")]
-        rules.append(SiteRules(
-            name=name,
-            host=host,
-            start_url=seed,
-            max_pages=max_pages or site.get("max_pages", defaults.get("max_pages", 200)),
-            max_depth=site.get("max_depth", defaults.get("max_depth", 3)),
-            allow=allow,
-            deny=defaults.get("deny", []) + site.get("deny", []),
-            language=site.get("language", defaults.get("language", "unknown")),
-        ))
+        rules.append(
+            SiteRules(
+                name=name,
+                host=host,
+                start_url=seed,
+                max_pages=max_pages or site.get("max_pages", defaults.get("max_pages", 200)),
+                max_depth=site.get("max_depth", defaults.get("max_depth", 3)),
+                allow=allow,
+                deny=defaults.get("deny", []) + site.get("deny", []),
+                language=site.get("language", defaults.get("language", "unknown")),
+            )
+        )
     return rules
 
 
@@ -121,9 +124,16 @@ def rules_for_url(url, max_pages, max_depth=3, sites_file=None):
     known = next((s for s in config.get("sites", []) if s["host"].lower() == host), {})
     if known.get("allow") and any(re.search(pattern, path) for pattern in known["allow"]):
         allow = known["allow"]
-    return SiteRules(name=site_name(url), host=host, start_url=url, max_pages=max_pages, max_depth=max_depth,
-                     allow=allow, deny=defaults.get("deny", []) + known.get("deny", []),
-                     language=known.get("language", defaults.get("language", "unknown")))
+    return SiteRules(
+        name=site_name(url),
+        host=host,
+        start_url=url,
+        max_pages=max_pages,
+        max_depth=max_depth,
+        allow=allow,
+        deny=defaults.get("deny", []) + known.get("deny", []),
+        language=known.get("language", defaults.get("language", "unknown")),
+    )
 
 
 # --------------------------------------------------------------------------- download filter
@@ -175,28 +185,31 @@ class IrisSpider(scrapy.Spider):
         "LOG_LEVEL": "INFO",
     }
 
-    def __init__(self, seeds=None, sites=None, only=None, max_pages=None, start_url=None, max_depth=3,
-                 *args, **kwargs):
+    def __init__(self, seeds=None, sites=None, only=None, max_pages=None, start_url=None, max_depth=3, *args, **kwargs):
         super().__init__(*args, **kwargs)
         only = set(only.split(",")) if isinstance(only, str) and only else only
-        if start_url:                    # one website from the Indexing page (crawler.index_job)
+        if start_url:  # one website from the Indexing page (crawler.index_job)
             self.rules = [rules_for_url(start_url, int(max_pages or 50), int(max_depth), sites)]
-        else:                            # the sites in seeds.txt (python -m crawler.run_crawl)
-            self.rules = load_rules(seeds or HERE / "seeds.txt", sites or HERE / "sites.json",
-                                    only=only, max_pages=int(max_pages) if max_pages else None)
+        else:  # the sites in seeds.txt (python -m crawler.run_crawl)
+            self.rules = load_rules(
+                seeds or HERE / "seeds.txt",
+                sites or HERE / "sites.json",
+                only=only,
+                max_pages=int(max_pages) if max_pages else None,
+            )
         self.rules_by_name = {r.name: r for r in self.rules}
-        self.dedup = Deduplicator()      # text fingerprints of all saved pages
-        self.known = {}                  # url -> {"hash", "etag", "last_modified"} from earlier runs
-        self.seen_run = set()            # URLs processed in this run
+        self.dedup = Deduplicator()  # text fingerprints of all saved pages
+        self.known = {}  # url -> {"hash", "etag", "last_modified"} from earlier runs
+        self.seen_run = set()  # URLs processed in this run
         self.known_per_site = Counter()  # pages from earlier runs, per site (counted at start)
-        self.result = defaultdict(Counter)   # site -> {"new", "updated", "unchanged"}
-        self.skipped = Counter()         # why pages were not saved
-        self.errors = Counter()          # failed downloads per site
-        self.removed_reasons = Counter() # thin / duplicate / gone
+        self.result = defaultdict(Counter)  # site -> {"new", "updated", "unchanged"}
+        self.skipped = Counter()  # why pages were not saved
+        self.errors = Counter()  # failed downloads per site
+        self.removed_reasons = Counter()  # thin / duplicate / gone
         self.started = time.time()
 
-    tracker = None                       # the Indexing page's queue view (crawler.queue_view), set by index_job
-    icons = {}                           # site -> its icon (shown next to results without a picture)
+    tracker = None  # the Indexing page's queue view (crawler.queue_view), set by index_job
+    icons = {}  # site -> its icon (shown next to results without a picture)
 
     def mark(self, request_url, status, note=""):
         """Tell the queue view how the download of request_url ended: saved, skipped or error."""
@@ -241,20 +254,27 @@ class IrisSpider(scrapy.Spider):
         return canonicalize(url) in self.known or not self.site_is_full(site)
 
     # ---- start
-    async def start(self):                   # Scrapy >= 2.13
+    async def start(self):  # Scrapy >= 2.13
         for request in self.start_requests():
             yield request
 
-    def start_requests(self):                # older Scrapy
+    def start_requests(self):  # older Scrapy
         self.known_per_site = Counter(self.site_of(url) for url in self.known)
         if self.known:
-            self.logger.info("Incremental mode: %d pages from earlier runs will be checked for changes.",
-                             len(self.known))
+            self.logger.info(
+                "Incremental mode: %d pages from earlier runs will be checked for changes.", len(self.known)
+            )
         for rules in self.rules:
-            self.logger.info("Seed %-15s %s (collection size %d pages, depth %d)",
-                             rules.name, rules.start_url, rules.max_pages, rules.max_depth)
-            yield scrapy.Request(rules.start_url, callback=self.parse, errback=self.on_error,
-                                 meta={"site": rules.name}, dont_filter=True)
+            self.logger.info(
+                "Seed %-15s %s (collection size %d pages, depth %d)",
+                rules.name,
+                rules.start_url,
+                rules.max_pages,
+                rules.max_depth,
+            )
+            yield scrapy.Request(
+                rules.start_url, callback=self.parse, errback=self.on_error, meta={"site": rules.name}, dont_filter=True
+            )
 
     def make_request(self, url, site, depth, rules):
         """Request for a followed link; leaf pages already known are asked 'has it changed?'."""
@@ -275,11 +295,11 @@ class IrisSpider(scrapy.Spider):
         site = response.meta["site"]
         rules = self.rules_by_name[site]
         url = canonicalize(response.url)
-        asked = response.request.url             # the address as it was taken from the queue
+        asked = response.request.url  # the address as it was taken from the queue
         if not self.wants(url, site):
             self.mark(asked, "skipped", "not needed")
             return
-        if response.status == 304:            # conditional request: page not modified
+        if response.status == 304:  # conditional request: page not modified
             if url not in self.seen_run:
                 self.seen_run.add(url)
                 self.result[site]["unchanged"] += 1
@@ -287,7 +307,7 @@ class IrisSpider(scrapy.Spider):
             return
 
         html = page_html(response)
-        if html is not None and site not in self.icons:     # the website's icon, read from its first page
+        if html is not None and site not in self.icons:  # the website's icon, read from its first page
             from crawler.cleaner import site_icon
 
             self.icons[site] = site_icon(html, response.url)
@@ -295,18 +315,19 @@ class IrisSpider(scrapy.Spider):
             self.mark(asked, "skipped", "not HTML")
             self.skipped["not_html"] += 1
             if self.skipped["not_html"] <= 10:
-                self.logger.info("Not an HTML page (Content-Type %r): %s",
-                                 _header(response, "Content-Type"), response.url)
+                self.logger.info(
+                    "Not an HTML page (Content-Type %r): %s", _header(response, "Content-Type"), response.url
+                )
             return
         depth = response.meta.get("depth", 0)
         start_page = depth == 0
         if start_page and response.meta.get("redirect_urls"):
-            moved_to = _host_of(url)           # the start address moved, e.g. example.com -> www.example.com:
-            if moved_to and moved_to != rules.host:   # crawl the website where it really is
+            moved_to = _host_of(url)  # the start address moved, e.g. example.com -> www.example.com:
+            if moved_to and moved_to != rules.host:  # crawl the website where it really is
                 self.logger.info("Start address moved to %s: crawling that host.", moved_to)
                 rules.host = moved_to
         if not rules.accepts(url):
-            if not start_page:                 # a redirect led outside the allowed area
+            if not start_page:  # a redirect led outside the allowed area
                 self.mark(asked, "skipped", "outside the website")
                 self.skipped["redirect_outside"] += 1
                 return
@@ -314,7 +335,7 @@ class IrisSpider(scrapy.Spider):
             # it is not saved, but its links are still followed
             self.mark(asked, "skipped", "menu page: links only")
             self.skipped["start_page_not_saved"] += 1
-        elif url in self.seen_run:             # e.g. two URLs redirecting to the same page
+        elif url in self.seen_run:  # e.g. two URLs redirecting to the same page
             self.mark(asked, "skipped", "same page")
             self.skipped["duplicate_url"] += 1
             return
@@ -339,7 +360,7 @@ class IrisSpider(scrapy.Spider):
         page = extract_page(html, url)
         if page is None:
             self.mark(asked, "skipped", "almost no text")
-            if url in self.known:             # an old page that is now only a menu or a stub
+            if url in self.known:  # an old page that is now only a menu or a stub
                 yield self.delete_item(url, site, "thin")
             else:
                 self.skipped["thin_page"] += 1
@@ -357,7 +378,7 @@ class IrisSpider(scrapy.Spider):
             return
         if not self.dedup.is_new_content(page["content_hash"]):
             self.mark(asked, "skipped", "copy of another page")
-            if old:                       # its text is now a copy of another page: drop the stale row
+            if old:  # its text is now a copy of another page: drop the stale row
                 yield self.delete_item(url, site, "duplicate")
             else:
                 self.skipped["duplicate_text"] += 1
@@ -366,23 +387,32 @@ class IrisSpider(scrapy.Spider):
         action = "update" if old else "new"
         self.mark(asked, "saved", "updated" if old else "")
         self.result[site]["updated" if old else "new"] += 1
-        self.known[url] = {"hash": page["content_hash"],
-                           "etag": _header(response, "ETag"),
-                           "last_modified": _header(response, "Last-Modified")}
+        self.known[url] = {
+            "hash": page["content_hash"],
+            "etag": _header(response, "ETag"),
+            "last_modified": _header(response, "Last-Modified"),
+        }
         stamp = now_iso()
-        page.update({
-            "site": site,
-            "depth": response.meta.get("depth", 0),
-            "etag": self.known[url]["etag"],
-            "last_modified": self.known[url]["last_modified"],
-            "crawled_at": stamp,
-            "updated_at": stamp,
-            "action": action,
-        })
+        page.update(
+            {
+                "site": site,
+                "depth": response.meta.get("depth", 0),
+                "etag": self.known[url]["etag"],
+                "last_modified": self.known[url]["last_modified"],
+                "crawled_at": stamp,
+                "updated_at": stamp,
+                "action": action,
+            }
+        )
         r = self.result[site]
         if action == "new" and (r["new"] % 50 == 0 or self.site_is_full(site)):
-            self.logger.info("%-15s %d / %d pages in the collection (%d new this run)", site,
-                             self.collection_size(site), rules.max_pages, r["new"])
+            self.logger.info(
+                "%-15s %d / %d pages in the collection (%d new this run)",
+                site,
+                self.collection_size(site),
+                rules.max_pages,
+                r["new"],
+            )
         yield page
 
     def delete_item(self, url, site, reason):
@@ -396,19 +426,20 @@ class IrisSpider(scrapy.Spider):
         site = failure.request.meta.get("site", "?")
         # HttpError (404, 500 ...) is a kind of IgnoreRequest, so check it first
         if not failure.check(HttpError) and failure.check(IgnoreRequest):
-            reason = str(failure.value)         # dropped on purpose (site limit, robots.txt)
+            reason = str(failure.value)  # dropped on purpose (site limit, robots.txt)
             self.mark(failure.request.url, "skipped", "robots.txt" if "robots" in reason else "page limit")
             return
         if failure.check(HttpError):
             self.mark(failure.request.url, "error", str(failure.value.response.status))
         else:
-            self.mark(failure.request.url, "error", "time-out" if "imeout" in type(failure.value).__name__
-                      else "failed")
+            self.mark(
+                failure.request.url, "error", "time-out" if "imeout" in type(failure.value).__name__ else "failed"
+            )
         self.errors[site] += 1
         self.logger.debug("Download failed (%s): %s", site, failure.request.url)
         if failure.check(HttpError) and failure.value.response.status in (404, 410):
             url = canonicalize(failure.request.url)
-            if url in self.known:               # the page no longer exists on the site
+            if url in self.known:  # the page no longer exists on the site
                 yield self.delete_item(url, site, "gone")
 
     # ---- end of crawl: save statistics for the crawl report
@@ -439,8 +470,9 @@ class IrisSpider(scrapy.Spider):
             "requests": stats.get("downloader/request_count", 0),
             "responses": stats.get("downloader/response_count", 0),
             "robots_forbidden": stats.get("robotstxt/forbidden", 0),
-            "status_codes": {k.rsplit("/", 1)[-1]: v for k, v in stats.items()
-                             if k.startswith("downloader/response_status_count/")},
+            "status_codes": {
+                k.rsplit("/", 1)[-1]: v for k, v in stats.items() if k.startswith("downloader/response_status_count/")
+            },
         }
         out = Path(self.settings.get("IRIS_STATS_FILE", HERE / "output" / "crawl_stats.json"))
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -448,8 +480,14 @@ class IrisSpider(scrapy.Spider):
         new = sum(r["new"] for r in self.result.values())
         upd = sum(r["updated"] for r in self.result.values())
         same = sum(r["unchanged"] for r in self.result.values())
-        self.logger.info("Crawl finished in %.0f s: %d new, %d updated, %d unchanged pages. Stats: %s",
-                         summary["duration_seconds"], new, upd, same, out)
+        self.logger.info(
+            "Crawl finished in %.0f s: %d new, %d updated, %d unchanged pages. Stats: %s",
+            summary["duration_seconds"],
+            new,
+            upd,
+            same,
+            out,
+        )
 
 
 HTML_START = (b"<!doctype html", b"<html", b"<?xml")

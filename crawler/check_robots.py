@@ -9,6 +9,7 @@ robots.txt parser Scrapy uses, so the result matches the real crawler.
 Run (from the repository root):
     python crawler/check_robots.py
 """
+
 import sys
 import urllib.error
 import urllib.request

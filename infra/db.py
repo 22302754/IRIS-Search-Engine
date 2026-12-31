@@ -8,6 +8,7 @@ IRIS - small database helpers shared by the infrastructure scripts (and free for
 
 connect() reads DATABASE_URL from the shell or from .env, like the crawler.
 """
+
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -27,9 +28,12 @@ def connect(url=None):
     """Open a psycopg2 connection to DATABASE_URL (or the given URL); exits with a clear message if unset."""
     url = url or database_url()
     if not url:
-        sys.exit("DATABASE_URL is not set. Put it in .env, e.g.\n"
-                 "DATABASE_URL=postgresql://postgres:password@localhost:5432/iris")
+        sys.exit(
+            "DATABASE_URL is not set. Put it in .env, e.g.\n"
+            "DATABASE_URL=postgresql://postgres:password@localhost:5432/iris"
+        )
     import psycopg2
+
     return psycopg2.connect(url)
 
 
@@ -50,5 +54,6 @@ def table_exists(cur, name):
 def bulk_insert(cur, table, columns, rows, page_size=1000):
     """Insert many rows with one statement per `page_size` rows (fast on a cloud database)."""
     from psycopg2.extras import execute_values
+
     sql = f"INSERT INTO {table} ({', '.join(columns)}) VALUES %s"
     execute_values(cur, sql, rows, page_size=page_size)

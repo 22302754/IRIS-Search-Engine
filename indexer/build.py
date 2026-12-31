@@ -2,23 +2,23 @@ import argparse
 import datetime
 import io
 import math
-import time
 import os
-from collections import Counter, defaultdict
-from contextlib import closing
+import time
+from collections import Counter
 
 from dotenv import load_dotenv
 from psycopg2.extras import execute_values
 
 from preprocessing.preprocess import preprocess
 
-_BUILD_LOCK = 7243101          # pg_advisory_lock key: one index update at a time
+_BUILD_LOCK = 7243101  # pg_advisory_lock key: one index update at a time
 _BATCH_SIZE = 1000
 _PAGE_FETCH_SIZE = 100
 
 
-def _read_pages(cursor, *, updated_after=None, updated_before=None,
-                batch_size=_PAGE_FETCH_SIZE, start_after=0, max_batches=None):
+def _read_pages(
+    cursor, *, updated_after=None, updated_before=None, batch_size=_PAGE_FETCH_SIZE, start_after=0, max_batches=None
+):
     """Read pages in small keyset-paginated batches.
 
     An incremental query uses ``COALESCE(updated_at, crawled_at)`` so a newly
@@ -39,9 +39,7 @@ def _read_pages(cursor, *, updated_after=None, updated_before=None,
             parameters.append(updated_before)
         parameters.append(batch_size)
         cursor.execute(
-            "SELECT id, text, emphasis FROM pages WHERE "
-            + " AND ".join(conditions)
-            + " ORDER BY id LIMIT %s",
+            "SELECT id, text, emphasis FROM pages WHERE " + " AND ".join(conditions) + " ORDER BY id LIMIT %s",
             parameters,
         )
         rows = cursor.fetchall()
@@ -123,8 +121,10 @@ def _ensure_schema(cursor):
     # ALTER needs a short exclusive lock, so it runs only when a column is really missing.
     cursor.execute("SELECT to_regclass('pages') IS NOT NULL")
     if cursor.fetchone()[0]:
-        cursor.execute("SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
-                       "AND table_name = 'pages' AND column_name = 'emphasis'")
+        cursor.execute(
+            "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+            "AND table_name = 'pages' AND column_name = 'emphasis'"
+        )
         if cursor.fetchone() is None:
             cursor.execute("SET LOCAL lock_timeout = '10s'")
             cursor.execute("ALTER TABLE pages ADD COLUMN IF NOT EXISTS emphasis TEXT NOT NULL DEFAULT ''")
@@ -163,22 +163,30 @@ def _ensure_schema(cursor):
         )
         """
     )
-    cursor.execute("SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
-                   "AND table_name = 'postings' AND column_name = 'emph'")
+    cursor.execute(
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+        "AND table_name = 'postings' AND column_name = 'emph'"
+    )
     if cursor.fetchone() is None:
         cursor.execute("SET LOCAL lock_timeout = '10s'")
         cursor.execute("ALTER TABLE postings ADD COLUMN IF NOT EXISTS emph SMALLINT NOT NULL DEFAULT 0")
     # Covering index: a query word's postings (page_id, tf, emph) are read from the index alone, never from the table
-    cursor.execute("CREATE INDEX IF NOT EXISTS postings_term_cover_emph_idx ON postings (term_id) "
-                   "INCLUDE (page_id, tf, emph)")
+    cursor.execute(
+        "CREATE INDEX IF NOT EXISTS postings_term_cover_emph_idx ON postings (term_id) INCLUDE (page_id, tf, emph)"
+    )
     cursor.execute("DROP INDEX IF EXISTS postings_term_covering_idx")
     cursor.execute("DROP INDEX IF EXISTS postings_term_id_idx")
     cursor.execute("CREATE INDEX IF NOT EXISTS postings_page_id_idx ON postings (page_id)")
 
 
 # TCP keep-alives stop home routers and the cloud pooler from silently dropping a long-running connection.
-_CONNECT_OPTIONS = {"connect_timeout": 15, "keepalives": 1, "keepalives_idle": 30,
-                    "keepalives_interval": 10, "keepalives_count": 5}
+_CONNECT_OPTIONS = {
+    "connect_timeout": 15,
+    "keepalives": 1,
+    "keepalives_idle": 30,
+    "keepalives_interval": 10,
+    "keepalives_count": 5,
+}
 _READ_ATTEMPTS = 4
 
 
@@ -188,8 +196,7 @@ def _connect(database_url):
     return psycopg2.connect(database_url, **_CONNECT_OPTIONS)
 
 
-def _fetch_pages(database_url, *, updated_after=None, updated_before=None, batch_size=200, log=print,
-                 connection=None):
+def _fetch_pages(database_url, *, updated_after=None, updated_before=None, batch_size=200, log=print, connection=None):
     """Read pages in batches, reconnecting when the connection is dropped.
 
     Reading 4,000+ pages of text inside the long write transaction failed when the connection was cut;
@@ -205,8 +212,14 @@ def _fetch_pages(database_url, *, updated_after=None, updated_before=None, batch
                 connection = _connect(database_url)
                 connection.autocommit = True
             with connection.cursor() as cursor:
-                rows = _read_pages(cursor, updated_after=updated_after, updated_before=updated_before,
-                                   batch_size=batch_size, start_after=last_id, max_batches=1)
+                rows = _read_pages(
+                    cursor,
+                    updated_after=updated_after,
+                    updated_before=updated_before,
+                    batch_size=batch_size,
+                    start_after=last_id,
+                    max_batches=1,
+                )
             attempt = 0
         except psycopg2.OperationalError as exc:
             attempt += 1
@@ -249,8 +262,12 @@ def _insert_postings(cursor, term_frequencies, term_ids, emphasis=None):
     """Write posting rows with one COPY stream. The earlier INSERT batches of 1,000 rows cost one round trip
     each: 40,000 postings for 100 new pages were 40 round trips, about 6 s from Render to the cloud database,
     and that was most of what "Stop indexing" waited for."""
-    return _copy_rows(cursor, "postings", ["term_id", "page_id", "tf", "emph"],
-                      _posting_rows(term_frequencies, term_ids, emphasis or {}))
+    return _copy_rows(
+        cursor,
+        "postings",
+        ["term_id", "page_id", "tf", "emph"],
+        _posting_rows(term_frequencies, term_ids, emphasis or {}),
+    )
 
 
 def _remove_orphaned_index_rows(cursor):
@@ -377,15 +394,20 @@ def build_index(database_url=None, *, force_full=False, connection=None, vacuum=
             # the checkpoint is also kept before the oldest transaction still open elsewhere: a batch of pages
             # being written right now (another job's crawler) commits after this build has read the pages, with an
             # updated_at earlier than now; the next build must still read it
-            cursor.execute("SELECT CURRENT_TIMESTAMP, "
-                           "(SELECT last_indexed_at FROM index_state WHERE singleton = TRUE), "
-                           "(SELECT min(xact_start) FROM pg_stat_activity WHERE datname = current_database() "
-                           " AND pid <> pg_backend_pid() AND xact_start IS NOT NULL AND state <> 'idle')")
+            cursor.execute(
+                "SELECT CURRENT_TIMESTAMP, "
+                "(SELECT last_indexed_at FROM index_state WHERE singleton = TRUE), "
+                "(SELECT min(xact_start) FROM pg_stat_activity WHERE datname = current_database() "
+                " AND pid <> pg_backend_pid() AND xact_start IS NOT NULL AND state <> 'idle')"
+            )
             build_started_at, last_indexed_at, oldest_open = cursor.fetchone()
             # (a page written in that transaction has updated_at = its start, and pages newer than the checkpoint
             # are read, so the checkpoint is put just before it)
-            checkpoint = (min(build_started_at, oldest_open - datetime.timedelta(milliseconds=1)) if oldest_open
-                          else build_started_at)
+            checkpoint = (
+                min(build_started_at, oldest_open - datetime.timedelta(milliseconds=1))
+                if oldest_open
+                else build_started_at
+            )
         full = force_full or last_indexed_at is None
 
         # 2. read the pages to index (retried batches, outside the write transaction)
@@ -394,9 +416,10 @@ def build_index(database_url=None, *, force_full=False, connection=None, vacuum=
             print("Full build: reading all pages ...")
             documents = _fetch_pages(database_url, connection=connection)
         else:
-            documents = _fetch_pages(database_url, updated_after=last_indexed_at, updated_before=build_started_at,
-                                     connection=connection)
-        if connection.closed:                       # the read had to reconnect
+            documents = _fetch_pages(
+                database_url, updated_after=last_indexed_at, updated_before=build_started_at, connection=connection
+            )
+        if connection.closed:  # the read had to reconnect
             connection = _connect(database_url)
             own = True
 
@@ -418,12 +441,19 @@ def build_index(database_url=None, *, force_full=False, connection=None, vacuum=
                     )
                     term_ids = {term: term_id for term_id, term in inserted_terms}
                 postings = _copy_rows(
-                    cursor, "postings", ["term_id", "page_id", "tf", "emph"],
+                    cursor,
+                    "postings",
+                    ["term_id", "page_id", "tf", "emph"],
                     _posting_rows(term_frequencies, term_ids, _emphasis_counts(documents, term_frequencies)),
                 )
                 _copy_rows(cursor, "page_norms", ["page_id", "norm"], ((pid, repr(n)) for pid, n in norms.items()))
-                result = {"documents": len(documents), "terms": len(document_frequencies),
-                          "postings": postings, "mode": "full", "changed_pages": len(documents)}
+                result = {
+                    "documents": len(documents),
+                    "terms": len(document_frequencies),
+                    "postings": postings,
+                    "mode": "full",
+                    "changed_pages": len(documents),
+                }
             else:
                 _remove_orphaned_index_rows(cursor)
                 if documents:
@@ -434,7 +464,7 @@ def build_index(database_url=None, *, force_full=False, connection=None, vacuum=
                 result = _index_statistics(cursor)
                 result.update({"mode": "incremental", "changed_pages": len(documents)})
 
-            _record_build(cursor, checkpoint)      # a page read twice is simply replaced, never missed
+            _record_build(cursor, checkpoint)  # a page read twice is simply replaced, never missed
         connection.autocommit = True
         if vacuum:
             vacuum_index(connection=connection)

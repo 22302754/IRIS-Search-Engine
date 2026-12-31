@@ -1,4 +1,5 @@
 """The IRIS assistant (/chat): sentence cutting, the answer on PostgreSQL, and the page and JSON API."""
+
 import os
 
 import pytest
@@ -9,12 +10,14 @@ from web.app import app
 
 # ------------------------------------------------------------------ sentences and greetings
 def test_lines_broken_inside_a_sentence_are_joined():
-    text = ("Boolean retrieval\nThe meaning of the term\ninformation retrieval\ncan be very broad. "
-            "Just getting a card out of your wallet is a form of\ninformation retrieval.")
+    text = (
+        "Boolean retrieval\nThe meaning of the term\ninformation retrieval\ncan be very broad. "
+        "Just getting a card out of your wallet is a form of\ninformation retrieval."
+    )
     found = sentences_of(text)
     assert found[0] == "The meaning of the term information retrieval can be very broad."
     assert found[1] == "Just getting a card out of your wallet is a form of information retrieval."
-    assert "Boolean retrieval" not in " ".join(found)          # a short heading is not a sentence
+    assert "Boolean retrieval" not in " ".join(found)  # a short heading is not a sentence
 
 
 def test_too_short_and_too_long_pieces_are_dropped():
@@ -35,19 +38,30 @@ def test_not_greetings(text):
 
 # ------------------------------------------------------------------ the answer on PostgreSQL
 PAGES = [  # (id, url, title, text)
-    (1, "https://nlp.stanford.edu/IR-book/html/htmledition/an-example-information-retrieval-problem-1.html",
-     "An example information retrieval problem",
-     "Inverted index\nThe inverted index is the key data structure of information retrieval:\n"
-     "for every term it keeps a list of the documents that contain the term. "
-     "We keep a dictionary of terms and, for each term, a postings list. "
-     "Building an inverted index takes four major steps."),
-    (2, "https://nlp.stanford.edu/IR-book/html/htmledition/index-construction-1.html", "Index construction",
-     "Index construction is the process of building an inverted index from a document collection. "
-     "Large collections need a distributed index built on many machines. "
-     "An inverted index can be compressed to save disk space and memory."),
-    (3, "https://flask.palletsprojects.com/en/stable/installation/", "Installation — Flask",
-     "Install Flask with pip inside a virtual environment. "
-     "Flask supports Python 3.9 and newer versions of the language."),
+    (
+        1,
+        "https://nlp.stanford.edu/IR-book/html/htmledition/an-example-information-retrieval-problem-1.html",
+        "An example information retrieval problem",
+        "Inverted index\nThe inverted index is the key data structure of information retrieval:\n"
+        "for every term it keeps a list of the documents that contain the term. "
+        "We keep a dictionary of terms and, for each term, a postings list. "
+        "Building an inverted index takes four major steps.",
+    ),
+    (
+        2,
+        "https://nlp.stanford.edu/IR-book/html/htmledition/index-construction-1.html",
+        "Index construction",
+        "Index construction is the process of building an inverted index from a document collection. "
+        "Large collections need a distributed index built on many machines. "
+        "An inverted index can be compressed to save disk space and memory.",
+    ),
+    (
+        3,
+        "https://flask.palletsprojects.com/en/stable/installation/",
+        "Installation — Flask",
+        "Install Flask with pip inside a virtual environment. "
+        "Flask supports Python 3.9 and newer versions of the language.",
+    ),
 ]
 
 
@@ -62,17 +76,23 @@ def db():
 
     conn = psycopg2.connect(url)
     tfs, dfs, norms = _prepare_index([(i, text) for i, _, _, text in PAGES])
-    with conn.cursor() as cur:   # TEMP tables hide any real tables and disappear with the connection
-        cur.execute("CREATE TEMP TABLE pages (id INTEGER PRIMARY KEY, url TEXT, title TEXT, site TEXT, "
-                    "word_count INTEGER, text TEXT, description TEXT, image_url TEXT)")
+    with conn.cursor() as cur:  # TEMP tables hide any real tables and disappear with the connection
+        cur.execute(
+            "CREATE TEMP TABLE pages (id INTEGER PRIMARY KEY, url TEXT, title TEXT, site TEXT, "
+            "word_count INTEGER, text TEXT, description TEXT, image_url TEXT)"
+        )
         cur.execute("CREATE TEMP TABLE terms (id SERIAL PRIMARY KEY, term TEXT UNIQUE, doc_freq INTEGER)")
-        cur.execute("CREATE TEMP TABLE postings (term_id INTEGER, page_id INTEGER, tf INTEGER, "
-                    "emph SMALLINT NOT NULL DEFAULT 0, PRIMARY KEY (term_id, page_id))")
+        cur.execute(
+            "CREATE TEMP TABLE postings (term_id INTEGER, page_id INTEGER, tf INTEGER, "
+            "emph SMALLINT NOT NULL DEFAULT 0, PRIMARY KEY (term_id, page_id))"
+        )
         cur.execute("CREATE TEMP TABLE page_norms (page_id INTEGER PRIMARY KEY, norm DOUBLE PRECISION)")
         for i, page_url, title, text in PAGES:
             site = "flask-docs" if "flask" in page_url else "ir-book"
-            cur.execute("INSERT INTO pages VALUES (%s, %s, %s, %s, %s, %s, '', NULL)",
-                        (i, page_url, title, site, len(text.split()), text))
+            cur.execute(
+                "INSERT INTO pages VALUES (%s, %s, %s, %s, %s, %s, '', NULL)",
+                (i, page_url, title, site, len(text.split()), text),
+            )
         for term, df in sorted(dfs.items()):
             cur.execute("INSERT INTO terms (term, doc_freq) VALUES (%s, %s) RETURNING id", (term, df))
             term_id = cur.fetchone()[0]
@@ -110,7 +130,7 @@ def test_every_sentence_is_copied_from_its_page(db):
 def test_a_page_needs_most_but_not_all_question_words(db):
     from ranker.answer import answer
 
-    reply = answer(db, "install flask python quickly")      # "quickly" is on no page
+    reply = answer(db, "install flask python quickly")  # "quickly" is on no page
     assert reply["kind"] == "answer"
     assert reply["sentences"][0]["page_id"] == 3
 
@@ -119,14 +139,25 @@ def test_unknown_words_give_no_answer(db):
     from ranker.answer import answer
 
     assert answer(db, "zebra giraffe")["kind"] == "none"
-    assert answer(db, "what is it")["kind"] == "none"          # only stop words
+    assert answer(db, "what is it")["kind"] == "none"  # only stop words
 
 
 # ------------------------------------------------------------------ the page and the JSON API
 def fake_answer(question):
-    return {"kind": "answer", "pages": [{"page_id": 1, "title": "Index", "url": "https://example.com/i", "site": "ir-book"}],
-            "sentences": [{"text": "An inverted index maps terms to pages.", "title": "Index",
-                           "url": "https://example.com/i", "site": "ir-book", "page_id": 1, "score": 1.0}]}
+    return {
+        "kind": "answer",
+        "pages": [{"page_id": 1, "title": "Index", "url": "https://example.com/i", "site": "ir-book"}],
+        "sentences": [
+            {
+                "text": "An inverted index maps terms to pages.",
+                "title": "Index",
+                "url": "https://example.com/i",
+                "site": "ir-book",
+                "page_id": 1,
+                "score": 1.0,
+            }
+        ],
+    }
 
 
 @pytest.fixture
@@ -142,7 +173,7 @@ def test_chat_page_loads_with_a_greeting_and_a_form(monkeypatch):
     response = app.test_client().get("/chat")
     html = response.get_data(as_text=True)
     assert response.status_code == 200
-    assert 'data-chat-form' in html and 'action="/chat"' in html
+    assert "data-chat-form" in html and 'action="/chat"' in html
     assert "I answer questions with sentences from the pages IRIS has crawled" in html
 
 
@@ -177,6 +208,7 @@ def test_sentence_text_is_escaped(monkeypatch):
         reply = fake_answer(question)
         reply["sentences"][0]["text"] = "<script>alert(1)</script> index"
         return reply
+
     monkeypatch.setitem(app.config, "ANSWER_PROVIDER", evil)
     reply = app.test_client().get("/chat/ask?q=index").get_json()
     assert "<script>" not in reply["sentences"][0]["html"]
@@ -193,7 +225,7 @@ def test_every_page_has_the_floating_assistant(url, monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     html = app.test_client().get(url).get_data(as_text=True)
     assert html.count("data-chat-widget") == 1
-    assert 'class="chat-launcher" href="/chat"' in html        # without JavaScript the button opens /chat
+    assert 'class="chat-launcher" href="/chat"' in html  # without JavaScript the button opens /chat
     assert "chat.js" in html and "chat.css" in html
     assert "I answer questions with sentences from the pages IRIS has crawled" in html
 
@@ -237,8 +269,8 @@ def test_on_one_websites_search_page_the_assistant_reads_only_that_website(monke
     monkeypatch.setattr(ranker.answer, "answer", fake_answer)
     client = app.test_client()
     client.get("/chat/ask?q=python")
-    assert asked["sites"] == ["a.example", "b.example"]             # every website of this browser
+    assert asked["sites"] == ["a.example", "b.example"]  # every website of this browser
     reply = client.get("/chat/ask?q=python&site=b.example").get_json()
     assert asked["sites"] == ["b.example"] and reply["search_url"].endswith("&site=b.example")
-    client.get("/chat/ask?q=python&site=someone-else.example")       # not this browser's: ignored
+    client.get("/chat/ask?q=python&site=someone-else.example")  # not this browser's: ignored
     assert asked["sites"] == ["a.example", "b.example"]

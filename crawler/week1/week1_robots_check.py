@@ -46,9 +46,7 @@ def check_url(url: str, timeout: float = 15.0) -> tuple[str, bool, str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Check whether candidate seed URLs allow the IRIS crawler."
-    )
+    parser = argparse.ArgumentParser(description="Check whether candidate seed URLs allow the IRIS crawler.")
     parser.add_argument("urls", nargs="+", help="Candidate absolute http(s) URLs")
     args = parser.parse_args()
 

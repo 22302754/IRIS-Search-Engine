@@ -1,0 +1,9 @@
+# Code style for the whole project: `ruff format .` and `ruff check --fix .`
+line-length = 120
+target-version = "py311"
+
+[lint]
+select = ["I", "F401"]      # import order, unused imports
+
+[lint.isort]
+known-first-party = ["crawler", "indexer", "infra", "preprocessing", "ranker", "web"]

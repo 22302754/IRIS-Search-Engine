@@ -1,7 +1,7 @@
 # IRIS – Module Contracts
 
 These are the agreed connections between the modules. Each module may change its inside freely,
-but **these names, columns and formats change only by team decision** (write it in `docs/meeting-notes.md`).
+but **these names, columns and formats change only by team decision** (write it in `docs/project/meeting-notes.md`).
 
 ```
 crawler ──► pages table ──► indexer ──► terms + postings ──► ranker ──► /search API ──► web page

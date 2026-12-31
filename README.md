@@ -143,7 +143,7 @@ change on the judged results.
 | --- | --- | --- |
 | Crawler – cleaning, duplicates, incremental re-crawl, pictures, bold / italic / underline words | Mohammed | ✅ |
 | Indexing page – index any website from its address, live crawl queue, Stop indexing, re-index, delete | Mohammed | ✅ |
-| Shared database (Supabase PostgreSQL, Frankfurt), backups, data-quality check, weekly re-index | Mohammed | ✅ ([deployment](docs/deployment.md)) |
+| Shared database (Supabase PostgreSQL, Frankfurt), backups, data-quality check, weekly re-index | Mohammed | ✅ ([deployment](docs/operations/deployment.md)) |
 | Public website (Render, domain iris-engine.com through Cloudflare) | Mohammed | ✅ [iris-engine.com](https://iris-engine.com) |
 | `preprocess(text)` – tokens, stop words, Porter stemming, Turkish-letter folding | Yazen | ✅ |
 | Ranking – TF-IDF + cosine, title / formatting / address bonuses, navigation pages lower | Yazen | ✅ |
@@ -180,7 +180,13 @@ IRIS-Search-Engine/
 ├── web/                Flask app: welcome, indexing, search, results, history, explanation pages, assistant, APIs
 ├── infra/              backup, restore, data-quality check, smoke test
 ├── tests/              310 pytest tests
-├── docs/               requirements, contracts, schema, test queries, meeting notes, report sections
+├── docs/               documentation (index: docs/README.md)
+│   ├── report/         the report sections: crawler, infrastructure, indexing, ranking, evaluation, testing, interface
+│   ├── project/        requirements, supervisor's requests, meeting notes, demo script, seed websites
+│   ├── operations/     hosting and domain, shared database, weekly re-index, backups
+│   ├── weekly/         weekly submission notes
+│   └── (top level)     module contracts, schema.sql, search index, test queries and judging sheets,
+│                       crawl / data-quality / smoke-test reports (paths the tools read and write)
 ├── .github/workflows/  tests on every pull request · twice-weekly re-index
 ├── render.yaml         hosting settings for Render
 └── requirements.txt
@@ -222,18 +228,19 @@ DATABASE_URL=postgresql://...
 
 | Area | Document | What it is |
 | --- | --- | --- |
-| Project | [requirement.md](docs/requirement.md) | Functional and non-functional requirements |
+| Project | [requirement.md](docs/project/requirement.md) | Functional and non-functional requirements |
 | | [contracts.md](docs/contracts.md) | How the modules connect: tables, functions, JSON |
-| | [supervisor-changes.md](docs/supervisor-changes.md) | The supervisor's requests of week 6 and how we built them |
-| | [meeting-notes.md](docs/meeting-notes.md) | Decisions log and meeting notes |
+| | [supervisor-changes.md](docs/project/supervisor-changes.md) | The supervisor's requests of week 6 and how we built them |
+| | [meeting-notes.md](docs/project/meeting-notes.md) | Decisions log and meeting notes |
 | Data | [schema.sql](docs/schema.sql) | All tables: pages, terms, postings, page_norms, index_state, crawl_jobs, indexed_sites, site_owners |
-| | [cloud-database.md](docs/cloud-database.md) | The shared Supabase database |
+| | [cloud-database.md](docs/operations/cloud-database.md) | The shared Supabase database |
 | | [search-index.md](docs/search-index.md) | Building and updating the search index |
 | | [crawler/README.md](crawler/README.md) | The crawler and its rules |
-| Operations | [deployment.md](docs/deployment.md) | Hosting, weekly re-index, backups, checks |
+| Operations | [deployment.md](docs/operations/deployment.md) | Hosting, weekly re-index, backups, checks |
 | Evaluation | [test-queries.md](docs/test-queries.md) | The 20 test queries and how relevance is judged |
 | Report | [report/](docs/report/) | Crawler, infrastructure, indexing, ranking, evaluation, testing and interface sections |
-| | [demo-script.md](docs/demo-script.md) | The demo, step by step |
+| | [demo-script.md](docs/project/demo-script.md) | The demo, step by step |
+| | [seed-sites.md](docs/project/seed-sites.md) | The first websites chosen for crawling |
 | Weekly | [weekly/](docs/weekly/) | Weekly submission notes |
 
 ## How we work

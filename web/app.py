@@ -414,15 +414,16 @@ def _web_suggestions(typed):
     return found
 
 
-def _send_picture(url):
+def _send_picture(url, box=None):
     from web import image_proxy
 
-    picture = image_proxy.fetch(url, allow_private=bool(app.config.get("INDEXING_ALLOW_PRIVATE")))
+    picture = image_proxy.fetch(url, allow_private=bool(app.config.get("INDEXING_ALLOW_PRIVATE")),
+                                box=box or image_proxy.PICTURE_BOX)
     if picture is None:
         return Response(status=404, headers={"Cache-Control": "public, max-age=3600"})
     kind, data = picture
     response = Response(data, mimetype=kind)
-    response.headers["Cache-Control"] = "public, max-age=86400"
+    response.headers["Cache-Control"] = "public, max-age=604800"     # a week, also in Cloudflare's cache
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
     return response
@@ -440,6 +441,7 @@ def _page_row(page_id):
 
 
 @app.route("/img/<int:page_id>")
+@app.route("/img/<int:page_id>.webp")
 def page_image(page_id):
     """The page's picture, fetched by IRIS (no request from the visitor's browser to the website)."""
     row = _page_row(page_id)
@@ -447,6 +449,7 @@ def page_image(page_id):
 
 
 @app.route("/icon/<int:page_id>")
+@app.route("/icon/<int:page_id>.webp")
 def page_icon(page_id):
     """The website's icon for a result without a picture: the one read while crawling, else /favicon.ico."""
     row = _page_row(page_id)
@@ -457,7 +460,9 @@ def page_icon(page_id):
         icon = _with_connection(lambda connection: _site_icons(connection)).get(row[1])
     except Exception:
         pass
-    return _send_picture(icon or favicon_url(row[0]))
+    from web.image_proxy import ICON_BOX
+
+    return _send_picture(icon or favicon_url(row[0]), box=ICON_BOX)
 
 
 @app.route("/suggest")

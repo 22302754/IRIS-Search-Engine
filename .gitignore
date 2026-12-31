@@ -224,3 +224,6 @@ __marimo__/
 
 # Database backups (made by infra/backup_db.py)
 backups/
+
+# Editor settings (personal)
+.vscode/

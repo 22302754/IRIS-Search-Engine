@@ -24,7 +24,7 @@ Notes
 
 - Since December 2026 the service runs on the Starter plan, so it no longer sleeps (on the free plan it slept after
   15 minutes without visitors and the first request then took about a minute).
-- Start command: `gunicorn web.app:app --bind 0.0.0.0:$PORT --workers 2 --timeout 60`.
+- Start command: `gunicorn web.app:app --bind 0.0.0.0:$PORT --workers 2 --threads 8 --timeout 60` (threads: the result pictures are fetched by the server, see web/image_proxy.py).
 - Logs: Render dashboard → `iris-search` → **Logs**.
 
 

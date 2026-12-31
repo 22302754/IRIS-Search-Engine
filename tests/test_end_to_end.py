@@ -153,7 +153,8 @@ def test_result_pictures_skip_logos_shared_by_many_pages(e2e_database):
                         (f"https://e2e.test/logo-{i}", f"Logo page {i}", text, text))
     build_index(e2e_database, force_full=True)
     client = web_app.app.test_client()
-    assert client.get("/search?q=web+crawler").get_json()["results"][0]["image"] == "https://e2e.test/crawler.jpg"
+    first = client.get("/search?q=web+crawler").get_json()["results"][0]
+    assert first["image"] == f"/img/{first['id']}"            # served by IRIS, see test_pictures_come_from_iris
     assert all(r["image"] is None for r in client.get("/search?q=football").get_json()["results"])
     page = client.get(f"/database?id=1").get_data(as_text=True)
     assert "image_url" in page
@@ -217,11 +218,12 @@ def test_suggestions_prefer_the_word_that_follows_on_the_pages(e2e_database):
         assert suggest(cursor, "follows li") == ["follows links"]
 
 
-def test_a_result_without_a_picture_shows_its_websites_icon(e2e_database):
+def test_a_result_without_a_picture_shows_its_websites_icon(e2e_database, monkeypatch):
     import psycopg2
 
     from crawler.jobs import ensure_tables, finish_site, set_site_icon
     from indexer.build import build_index
+    from web import image_proxy
 
     build_index(e2e_database, force_full=True)
     with psycopg2.connect(e2e_database) as connection, connection.cursor() as cursor:
@@ -229,14 +231,45 @@ def test_a_result_without_a_picture_shows_its_websites_icon(e2e_database):
         finish_site(cursor, "wikipedia", "https://e2e.test/", 0)
         set_site_icon(cursor, "wikipedia", "https://e2e.test/static/apple-touch/wikipedia.png")
     web_app._ICONS["at"] = 0
+    fetched = []
+    monkeypatch.setattr(image_proxy, "fetch", lambda url, allow_private=False: fetched.append(url) or
+                        ("image/png", b"\x89PNG fake"))
     client = web_app.app.test_client()
+    result = client.get("/search?q=inverted+index").get_json()["results"][0]
+    assert result["image"] is None and result["icon"] == f"/icon/{result['id']}"
     html = client.get("/results?q=inverted+index").get_data(as_text=True)
-    assert 'class="result-image result-icon"' in html
-    assert 'src="https://e2e.test/static/apple-touch/wikipedia.png"' in html
-    # a website without a recorded icon gets the place every browser looks: /favicon.ico
-    html = client.get("/results?q=blueprints").get_data(as_text=True)
-    assert 'src="https://e2e.test/favicon.ico"' in html
+    assert 'class="result-image result-icon"' in html and f'src="/icon/{result["id"]}"' in html
+    picture = client.get(result["icon"])
+    assert picture.status_code == 200 and picture.data == b"\x89PNG fake" and picture.mimetype == "image/png"
+    assert fetched[-1] == "https://e2e.test/static/apple-touch/wikipedia.png"
+    # a website without a recorded icon: the place every browser looks, /favicon.ico
+    other = client.get("/search?q=blueprints").get_json()["results"][0]
+    client.get(other["icon"])
+    assert fetched[-1] == "https://e2e.test/favicon.ico"
 
+
+def test_pictures_come_from_iris_and_never_from_a_private_address(e2e_database, monkeypatch):
+    import psycopg2
+
+    from indexer.build import build_index
+    from web import image_proxy
+
+    with psycopg2.connect(e2e_database) as conn, conn.cursor() as cur:
+        cur.execute("UPDATE pages SET image_url = 'http://127.0.0.1:5432/secret.png' WHERE url = 'https://e2e.test/crawler'")
+    build_index(e2e_database, force_full=True)
+    image_proxy.clear()
+    client = web_app.app.test_client()
+    result = client.get("/search?q=web+crawler").get_json()["results"][0]
+    assert result["image"].startswith("/img/")
+    assert client.get(result["image"]).status_code == 404           # a local address is never fetched
+    assert image_proxy.fetch("http://169.254.169.254/latest/meta-data") is None
+    assert image_proxy.fetch("file:///etc/passwd") is None
+    monkeypatch.setattr(image_proxy, "_download", lambda url, allow_private: ("image/svg+xml", b"<svg/>"))
+    image_proxy.clear()
+    answer = client.get(result["image"])
+    assert answer.status_code == 200 and "sandbox" in answer.headers["Content-Security-Policy"]
+    assert answer.headers["X-Content-Type-Options"] == "nosniff"
+    assert client.get("/img/999999").status_code == 404
 
 def test_a_word_on_every_page_of_the_only_website_is_found(e2e_database):
     import psycopg2

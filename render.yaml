@@ -8,7 +8,7 @@ services:
     region: frankfurt                 # same region as the Supabase database
     branch: main
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn web.app:app --bind 0.0.0.0:$PORT --workers 2 --timeout 60
+    startCommand: gunicorn web.app:app --bind 0.0.0.0:$PORT --workers 2 --threads 8 --timeout 60
     healthCheckPath: /
     autoDeploy: true                  # every merge into main is deployed
     envVars:

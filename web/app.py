@@ -13,7 +13,7 @@ from time import perf_counter
 from urllib.parse import quote_plus
 
 from dotenv import load_dotenv
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template, request, url_for
 from markupsafe import Markup, escape
 
 from crawler.cleaner import favicon_url
@@ -209,7 +209,6 @@ def _run_search(connection, query, page, site=""):
         total, found = search_page(connection, query, page, PER_PAGE, site or None, sites)
 
     page_results, pages = [], {}
-    icons = _site_icons(connection) if any(not r.get("image_url") for r in found) else {}
     for r in found:
         text = r["text_part"]
         if r["part_is_cut"]:                      # the part starts inside the page: drop the cut first word
@@ -219,8 +218,10 @@ def _run_search(connection, query, page, site=""):
             snippet = "… " + snippet
         page_results.append((r["id"], r["score"]))
         pages[r["id"]] = {"id": r["id"], "title": r["title"], "url": r["url"], "snippet": snippet,
-                          "site": r["site"], "matched_terms": r["matched_terms"], "image": r.get("image_url"),
-                          "icon": None if r.get("image_url") else (icons.get(r["site"]) or favicon_url(r["url"])),
+                          "site": r["site"], "matched_terms": r["matched_terms"],
+                          # pictures come from IRIS's own address (web/image_proxy.py), never from the website
+                          "image": url_for("page_image", page_id=r["id"]) if r.get("image_url") else None,
+                          "icon": None if r.get("image_url") else url_for("page_icon", page_id=r["id"]),
                           "match": r.get("match", "words")}
     return total, page, total_pages, page_results, pages
 
@@ -411,6 +412,52 @@ def _web_suggestions(typed):
         _SUGGEST_CACHE.clear()
     _SUGGEST_CACHE[key] = found
     return found
+
+
+def _send_picture(url):
+    from web import image_proxy
+
+    picture = image_proxy.fetch(url, allow_private=bool(app.config.get("INDEXING_ALLOW_PRIVATE")))
+    if picture is None:
+        return Response(status=404, headers={"Cache-Control": "public, max-age=3600"})
+    kind, data = picture
+    response = Response(data, mimetype=kind)
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    return response
+
+
+def _page_row(page_id):
+    try:
+        def read(connection):
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT url, site, image_url FROM pages WHERE id = %s", (page_id,))
+                return cursor.fetchone()
+        return _with_connection(read)
+    except Exception:
+        return None
+
+
+@app.route("/img/<int:page_id>")
+def page_image(page_id):
+    """The page's picture, fetched by IRIS (no request from the visitor's browser to the website)."""
+    row = _page_row(page_id)
+    return _send_picture(row[2] if row else None)
+
+
+@app.route("/icon/<int:page_id>")
+def page_icon(page_id):
+    """The website's icon for a result without a picture: the one read while crawling, else /favicon.ico."""
+    row = _page_row(page_id)
+    if not row:
+        return _send_picture(None)
+    icon = None
+    try:
+        icon = _with_connection(lambda connection: _site_icons(connection)).get(row[1])
+    except Exception:
+        pass
+    return _send_picture(icon or favicon_url(row[0]))
 
 
 @app.route("/suggest")

@@ -154,7 +154,7 @@ def test_result_pictures_skip_logos_shared_by_many_pages(e2e_database):
     build_index(e2e_database, force_full=True)
     client = web_app.app.test_client()
     first = client.get("/search?q=web+crawler").get_json()["results"][0]
-    assert first["image"] == f"/img/{first['id']}"            # served by IRIS, see test_pictures_come_from_iris
+    assert first["image"] == f"/img/{first['id']}.webp"       # served by IRIS, see test_pictures_come_from_iris
     assert all(r["image"] is None for r in client.get("/search?q=football").get_json()["results"])
     page = client.get(f"/database?id=1").get_data(as_text=True)
     assert "image_url" in page
@@ -232,13 +232,13 @@ def test_a_result_without_a_picture_shows_its_websites_icon(e2e_database, monkey
         set_site_icon(cursor, "wikipedia", "https://e2e.test/static/apple-touch/wikipedia.png")
     web_app._ICONS["at"] = 0
     fetched = []
-    monkeypatch.setattr(image_proxy, "fetch", lambda url, allow_private=False: fetched.append(url) or
+    monkeypatch.setattr(image_proxy, "fetch", lambda url, allow_private=False, box=None: fetched.append(url) or
                         ("image/png", b"\x89PNG fake"))
     client = web_app.app.test_client()
     result = client.get("/search?q=inverted+index").get_json()["results"][0]
-    assert result["image"] is None and result["icon"] == f"/icon/{result['id']}"
+    assert result["image"] is None and result["icon"] == f"/icon/{result['id']}.webp"
     html = client.get("/results?q=inverted+index").get_data(as_text=True)
-    assert 'class="result-image result-icon"' in html and f'src="/icon/{result["id"]}"' in html
+    assert 'class="result-image result-icon"' in html and f'src="/icon/{result["id"]}.webp"' in html
     picture = client.get(result["icon"])
     assert picture.status_code == 200 and picture.data == b"\x89PNG fake" and picture.mimetype == "image/png"
     assert fetched[-1] == "https://e2e.test/static/apple-touch/wikipedia.png"
@@ -334,3 +334,28 @@ def test_two_index_updates_at_once_wait_for_each_other(e2e_database):
     with psycopg2.connect(e2e_database) as connection, connection.cursor() as cursor:
         cursor.execute("SELECT count(*), sum(tf) FROM postings")
         assert cursor.fetchone() == together                    # same index as one build from scratch
+
+
+
+def test_a_big_picture_is_sent_small(monkeypatch):
+    """A Wikipedia original of several MB is shrunk to the size it is shown at, so it appears at once."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    from web import image_proxy
+
+    big = BytesIO()
+    Image.effect_noise((3000, 2000), 64).convert("RGB").save(big, "JPEG", quality=95)
+    assert len(big.getvalue()) > 1_000_000
+    monkeypatch.setattr(image_proxy, "_download", lambda url, allow_private: ("image/jpeg", big.getvalue()))
+    image_proxy.clear()
+    kind, data = image_proxy.fetch("https://upload.wikimedia.org/big.jpg", box=image_proxy.PICTURE_BOX)
+    small = Image.open(BytesIO(data))
+    assert kind == "image/webp" and small.size[0] <= 264 and small.size[1] <= 192 and len(data) < 60_000
+    # an icon keeps its transparency
+    icon = BytesIO()
+    Image.new("RGBA", (180, 180), (200, 0, 0, 0)).save(icon, "PNG")
+    monkeypatch.setattr(image_proxy, "_download", lambda url, allow_private: ("image/png", icon.getvalue()))
+    kind, data = image_proxy.fetch("https://a.example/icon.png", box=image_proxy.ICON_BOX)
+    assert kind == "image/webp" and Image.open(BytesIO(data)).mode == "RGBA"

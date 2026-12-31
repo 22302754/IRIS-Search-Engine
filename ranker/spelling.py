@@ -13,6 +13,7 @@ For every query word whose stem is not in the index (`terms`):
      contains it ("inverted").
 Nothing is suggested when every word is already in the index.
 """
+
 import re
 
 from preprocessing.preprocess import preprocess
@@ -43,9 +44,10 @@ def _allowed(word):
 
 def _closest_term(cursor, stem):
     first = stem[0]
-    cursor.execute("SELECT term, doc_freq FROM terms WHERE term >= %s AND term < %s "
-                   "AND length(term) BETWEEN %s AND %s LIMIT %s",
-                   (first, chr(ord(first) + 1), max(1, len(stem) - 2), len(stem) + 2, MAX_CANDIDATES))
+    cursor.execute(
+        "SELECT term, doc_freq FROM terms WHERE term >= %s AND term < %s AND length(term) BETWEEN %s AND %s LIMIT %s",
+        (first, chr(ord(first) + 1), max(1, len(stem) - 2), len(stem) + 2, MAX_CANDIDATES),
+    )
     best = None
     for term, doc_freq in cursor.fetchall():
         distance = edit_distance(stem, term, _allowed(stem))
@@ -63,7 +65,8 @@ def _surface_word(cursor, stem):
         "SELECT lower(m[1]) FROM (SELECT p.text FROM postings AS po JOIN terms AS t ON t.id = po.term_id "
         "JOIN pages AS p ON p.id = po.page_id WHERE t.term = %s ORDER BY po.tf DESC LIMIT 3) AS sample, "
         "regexp_matches(sample.text, %s, 'gi') AS m LIMIT 200",
-        (stem, r"\m(" + re.escape(prefix) + r"[[:alpha:]]*)"))
+        (stem, r"\m(" + re.escape(prefix) + r"[[:alpha:]]*)"),
+    )
     counts = {}
     for (word,) in cursor.fetchall():
         if preprocess(word) == [stem]:
@@ -89,7 +92,7 @@ def did_you_mean(cursor, query):
     for word in words:
         stem = stems[word]
         if len(stem) != 1 or stem[0] in in_index or len(word) < 3 or word.isdigit():
-            corrected.append(word)                       # stop word, number, or already in the index
+            corrected.append(word)  # stop word, number, or already in the index
             continue
         term = _closest_term(cursor, stem[0])
         if term is None:

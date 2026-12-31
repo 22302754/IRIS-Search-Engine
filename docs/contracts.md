@@ -42,7 +42,7 @@ Get the data without crawling: `python3 -m crawler.load_jsonl crawler/output/pag
 ```python
 from preprocessing.preprocess import preprocess
 
-preprocess("The Crawlers are RUNNING fast!")   # -> ["crawler", "run", "fast"]
+preprocess("The Crawlers are RUNNING fast!")  # -> ["crawler", "run", "fast"]
 ```
 
 - File: `preprocessing/preprocess.py` (with an empty `preprocessing/__init__.py`).

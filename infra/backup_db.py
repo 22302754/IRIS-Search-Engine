@@ -9,6 +9,7 @@ with PostgreSQL's COPY, so it needs no pg_dump and works with any PostgreSQL ver
 The folder also holds schema.sql and manifest.json (row counts, date, source database).
 Restore with:  python3 -m infra.restore_db backups/<folder>
 """
+
 import argparse
 import gzip
 import json
@@ -16,7 +17,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from infra.db import SCHEMA_SQL, ROOT, TABLES, connect, describe, table_exists
+from infra.db import ROOT, SCHEMA_SQL, TABLES, connect, describe, table_exists
 
 
 def backup(out_root, url=None):
@@ -26,8 +27,11 @@ def backup(out_root, url=None):
     folder.mkdir(parents=True, exist_ok=True)
 
     conn = connect(url)
-    manifest = {"created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                "source": describe(url), "tables": {}}
+    manifest = {
+        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "source": describe(url),
+        "tables": {},
+    }
     with conn.cursor() as cur:
         for table in TABLES:
             if not table_exists(cur, table):
@@ -39,7 +43,7 @@ def backup(out_root, url=None):
             rows = cur.fetchone()[0]
             manifest["tables"][table] = {"rows": rows, "file": path.name, "bytes": path.stat().st_size}
             print(f"  {table:<11} {rows:>9,} rows  {path.stat().st_size / 1e6:6.1f} MB")
-    conn.rollback()   # end the read transaction at once, so it never holds locks on the tables
+    conn.rollback()  # end the read transaction at once, so it never holds locks on the tables
     conn.close()
 
     (folder / "schema.sql").write_text(SCHEMA_SQL, encoding="utf-8")

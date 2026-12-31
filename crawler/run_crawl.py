@@ -11,6 +11,7 @@ Pages go to crawler/output/pages.jsonl, and to the PostgreSQL `pages` table when
 DATABASE_URL is set (in the shell or in a .env file in the repository root).
 Statistics go to crawler/output/crawl_stats.json; then run:  python -m crawler.crawl_report
 """
+
 import argparse
 import sys
 from pathlib import Path
@@ -41,8 +42,12 @@ def main(argv=None):
         Path(args.out).unlink()
         print(f"Deleted old {args.out}")
 
-    settings = {"IRIS_JSONL_FILE": args.out, "IRIS_STATS_FILE": args.stats, "LOG_LEVEL": args.log_level,
-                "IRIS_USE_DB": not args.no_db}
+    settings = {
+        "IRIS_JSONL_FILE": args.out,
+        "IRIS_STATS_FILE": args.stats,
+        "LOG_LEVEL": args.log_level,
+        "IRIS_USE_DB": not args.no_db,
+    }
     if args.delay is not None:
         settings["DOWNLOAD_DELAY"] = args.delay
 
@@ -51,8 +56,7 @@ def main(argv=None):
     scrapy_settings.setdict(settings, priority="cmdline")
     process = CrawlerProcess(settings=scrapy_settings)
     crawler = process.create_crawler(IrisSpider)
-    process.crawl(crawler, seeds=args.seeds, sites=args.sites,
-                  only=args.only or None, max_pages=args.max_pages)
+    process.crawl(crawler, seeds=args.seeds, sites=args.sites, only=args.only or None, max_pages=args.max_pages)
     process.start()
 
     # A crawl that could not start (e.g. the database refused the connection) must not look successful.

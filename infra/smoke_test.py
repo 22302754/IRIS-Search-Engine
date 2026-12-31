@@ -9,6 +9,7 @@ the HTML page /results?q= and reads the result count from the page.
 Queries come from the team's evaluation set docs/test-queries.json when it exists (a plain text or
 Markdown list with one query per line also works), otherwise from the 20 built-in queries below. The target is under 1 second per query (NFR-1).
 """
+
 import argparse
 import json
 import re
@@ -23,11 +24,26 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TARGET_MS = 1000
 DEFAULT_QUERIES = [
-    "inverted index", "tf idf weighting", "cosine similarity", "web crawler politeness",
-    "robots.txt", "boolean retrieval", "stemming and lemmatization", "precision and recall",
-    "python list comprehension", "python dictionary methods", "flask routing", "jinja templates",
-    "postgresql full text search", "database index", "scrapy spider", "http caching headers",
-    "css flexbox", "javascript promises", "travel books", "quotes about love",
+    "inverted index",
+    "tf idf weighting",
+    "cosine similarity",
+    "web crawler politeness",
+    "robots.txt",
+    "boolean retrieval",
+    "stemming and lemmatization",
+    "precision and recall",
+    "python list comprehension",
+    "python dictionary methods",
+    "flask routing",
+    "jinja templates",
+    "postgresql full text search",
+    "database index",
+    "scrapy spider",
+    "http caching headers",
+    "css flexbox",
+    "javascript promises",
+    "travel books",
+    "quotes about love",
 ]
 
 
@@ -41,7 +57,7 @@ def load_queries(path):
         return [item["query"] if isinstance(item, dict) else str(item) for item in items] or DEFAULT_QUERIES
     queries = []
     for line in path.read_text(encoding="utf-8").splitlines():
-        line = re.sub(r"^\s*(?:[-*]|\d+[.)])\s*", "", line).strip().strip("`\"")
+        line = re.sub(r"^\s*(?:[-*]|\d+[.)])\s*", "", line).strip().strip('`"')
         if line and not line.startswith("#") and not line.startswith("|"):
             queries.append(line)
     return queries or DEFAULT_QUERIES
@@ -50,8 +66,9 @@ def load_queries(path):
 def fetch(url, timeout):
     started = time.perf_counter()
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "IRIS-smoke-test"}),
-                                    timeout=timeout) as resp:
+        with urllib.request.urlopen(
+            urllib.request.Request(url, headers={"User-Agent": "IRIS-smoke-test"}), timeout=timeout
+        ) as resp:
             body = resp.read().decode("utf-8", errors="replace")
             status = resp.status
     except urllib.error.HTTPError as exc:
@@ -96,14 +113,21 @@ def report(base_url, mode, rows):
     ok = sum(1 for r in rows if r["status"] == 200)
     fast = sum(1 for t in times if t < TARGET_MS)
     with_results = sum(1 for r in rows if r["total"])
-    out = ["# Search Smoke Test", "",
-           f"Run: {datetime.now().strftime('%d %B %Y, %H:%M')} · Target: `{base_url}` · "
-           f"Endpoint: `{'/search (JSON)' if mode == 'json' else '/results (HTML page)'}`", ""]
+    out = [
+        "# Search Smoke Test",
+        "",
+        f"Run: {datetime.now().strftime('%d %B %Y, %H:%M')} · Target: `{base_url}` · "
+        f"Endpoint: `{'/search (JSON)' if mode == 'json' else '/results (HTML page)'}`",
+        "",
+    ]
     if times:
         p95 = sorted(times)[max(0, int(round(0.95 * len(times))) - 1)]
-        out += [f"**{fast} of {len(rows)} queries answered in under 1 second** (median "
-                f"{statistics.median(times):.0f} ms, 95th percentile {p95:.0f} ms, slowest {max(times):.0f} ms). "
-                f"{ok} returned HTTP 200 and {with_results} found at least one result.", ""]
+        out += [
+            f"**{fast} of {len(rows)} queries answered in under 1 second** (median "
+            f"{statistics.median(times):.0f} ms, 95th percentile {p95:.0f} ms, slowest {max(times):.0f} ms). "
+            f"{ok} returned HTTP 200 and {with_results} found at least one result.",
+            "",
+        ]
     if mode == "html":
         out += ["> `/search` is not available yet, so the HTML results page was timed instead.", ""]
     out += ["| # | Query | Status | Time (ms) | Results | First result |", "| ---: | --- | --- | ---: | ---: | --- |"]
@@ -124,7 +148,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     print(f"Waking up {args.base_url} ...", flush=True)
-    fetch(args.base_url, args.timeout)          # free Render apps sleep; the first request wakes them
+    fetch(args.base_url, args.timeout)  # free Render apps sleep; the first request wakes them
     mode, rows = check(args.base_url, load_queries(args.queries), args.timeout)
     text = report(args.base_url, mode, rows)
     print(text)

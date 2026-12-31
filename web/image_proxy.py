@@ -23,18 +23,18 @@ import urllib.request
 from collections import OrderedDict
 from urllib.parse import urlsplit
 
-MAX_BYTES = 12 * 1024 * 1024    # the original may be big: only the small copy is kept
-PICTURE_BOX = (264, 192)         # a result picture is 132 x 96 on the page
-ICON_BOX = (96, 96)              # an icon is 44 x 44
-MAX_PIXELS = 50_000_000          # larger images are refused (protection against "decompression bombs")
-TIMEOUT = 4                      # seconds for the website to answer
-CACHE_BYTES = 40 * 1024 * 1024   # pictures kept in memory, the least recently used are dropped first
-FAILED_SECONDS = 3600            # an address that failed is not tried again for an hour
+MAX_BYTES = 12 * 1024 * 1024  # the original may be big: only the small copy is kept
+PICTURE_BOX = (264, 192)  # a result picture is 132 x 96 on the page
+ICON_BOX = (96, 96)  # an icon is 44 x 44
+MAX_PIXELS = 50_000_000  # larger images are refused (protection against "decompression bombs")
+TIMEOUT = 4  # seconds for the website to answer
+CACHE_BYTES = 40 * 1024 * 1024  # pictures kept in memory, the least recently used are dropped first
+FAILED_SECONDS = 3600  # an address that failed is not tried again for an hour
 USER_AGENT = "IRIS-image-proxy/1.0 (+https://iris-engine.com)"
 
-_cache = OrderedDict()           # url -> (content type, bytes)
+_cache = OrderedDict()  # url -> (content type, bytes)
 _cache_size = 0
-_failed = {}                     # url -> time of the failure
+_failed = {}  # url -> time of the failure
 _lock = threading.Lock()
 
 
@@ -45,8 +45,14 @@ def _public_host(host, allow_private=False):
         return False
     for info in infos:
         address = ipaddress.ip_address(info[4][0].split("%")[0])
-        if not allow_private and (address.is_private or address.is_loopback or address.is_link_local
-                                  or address.is_reserved or address.is_multicast or address.is_unspecified):
+        if not allow_private and (
+            address.is_private
+            or address.is_loopback
+            or address.is_link_local
+            or address.is_reserved
+            or address.is_multicast
+            or address.is_unspecified
+        ):
             return False
     return bool(infos)
 
@@ -74,8 +80,8 @@ def shrink(picture, box):
 
         Image.MAX_IMAGE_PIXELS = MAX_PIXELS
         with Image.open(BytesIO(data)) as image:
-            image.seek(0)                                   # the first frame of an animation
-            image.draft("RGB", (box[0] * 2, box[1] * 2))    # big JPEGs are decoded at a smaller size: fast
+            image.seek(0)  # the first frame of an animation
+            image.draft("RGB", (box[0] * 2, box[1] * 2))  # big JPEGs are decoded at a smaller size: fast
             image = image.convert("RGBA" if image.mode in ("RGBA", "LA", "P") else "RGB")
             image.thumbnail(box)
             out = BytesIO()

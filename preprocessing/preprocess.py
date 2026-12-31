@@ -28,7 +28,7 @@ def _fold_accents(text):
     """Turkish and other accented letters -> plain a-z, so "Yırtıcı" is indexed and searched as "yirtici".
 
     Without this, the [a-z]+ tokenizer would cut such words into pieces ("y", "rt", "c")."""
-    if text.isascii():                    # most pages: nothing to fold (saves a pass over every character)
+    if text.isascii():  # most pages: nothing to fold (saves a pass over every character)
         return text
     text = text.replace("ı", "i").replace("İ", "I")
     return "".join(ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch))
@@ -47,8 +47,4 @@ def preprocess(text):
         return []
 
     tokens = _TOKEN_PATTERN.findall(_fold_accents(text).lower())
-    return [
-        _stem(token)
-        for token in tokens
-        if token not in _STOP_WORDS
-    ]
+    return [_stem(token) for token in tokens if token not in _STOP_WORDS]

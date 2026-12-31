@@ -18,9 +18,7 @@ def test_preprocess_returns_empty_for_empty_or_stop_word_text():
 
 
 def test_prepare_index_calculates_term_frequencies_and_document_frequencies():
-    term_frequencies, document_frequencies, norms = _prepare_index(
-        [(1, "red red blue"), (2, "blue green"), (3, "")]
-    )
+    term_frequencies, document_frequencies, norms = _prepare_index([(1, "red red blue"), (2, "blue green"), (3, "")])
 
     assert term_frequencies[1] == {"red": 2, "blue": 1}
     assert term_frequencies[2] == {"blue": 1, "green": 1}
@@ -80,12 +78,15 @@ def test_read_pages_uses_crawl_or_update_timestamp_for_incremental_builds():
 
     cursor = Cursor()
 
-    assert _read_pages(
-        cursor,
-        updated_after="last-build",
-        updated_before="build-start",
-        batch_size=1,
-    ) == cursor.rows
+    assert (
+        _read_pages(
+            cursor,
+            updated_after="last-build",
+            updated_before="build-start",
+            batch_size=1,
+        )
+        == cursor.rows
+    )
     assert all("COALESCE(updated_at, crawled_at) > %s" in sql for sql, _ in cursor.queries)
     assert all("COALESCE(updated_at, crawled_at) <= %s" in sql for sql, _ in cursor.queries)
 
@@ -116,7 +117,7 @@ def test_fetch_pages_retries_a_dropped_connection(monkeypatch):
 
     def fake_read(cursor, *, start_after=0, batch_size=50, **kwargs):
         calls["n"] += 1
-        if calls["n"] == 2:                                   # the second batch loses its connection
+        if calls["n"] == 2:  # the second batch loses its connection
             raise psycopg2.OperationalError("server closed the connection unexpectedly")
         return [p for p in pages if p[0] > start_after][:batch_size]
 
@@ -132,8 +133,10 @@ def test_emphasized_terms_are_counted_only_when_in_the_page_text():
     documents = [(1, "Inverted index maps terms to postings", "Inverted index\nunrelated"), (2, "web crawler", "")]
     term_frequencies, _, _ = _prepare_index(documents)
     emphasis = _emphasis_counts(documents, term_frequencies)
-    assert dict(emphasis[1]) == {"invert": 1, "index": 1}            # "unrelated" is not in the text
+    assert dict(emphasis[1]) == {"invert": 1, "index": 1}  # "unrelated" is not in the text
     assert 2 not in emphasis
     term_ids = {term: number for number, term in enumerate(sorted({t for f in term_frequencies.values() for t in f}))}
-    rows = {(page_id, term_id): emph for term_id, page_id, tf, emph in _posting_rows(term_frequencies, term_ids, emphasis)}
+    rows = {
+        (page_id, term_id): emph for term_id, page_id, tf, emph in _posting_rows(term_frequencies, term_ids, emphasis)
+    }
     assert rows[(1, term_ids["index"])] == 1 and rows[(1, term_ids["map"])] == 0 and rows[(2, term_ids["web"])] == 0

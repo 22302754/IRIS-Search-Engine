@@ -1,4 +1,5 @@
 """Make the repository root importable, so tests can `import crawler`, `import ranker`, ..."""
+
 import sys
 from pathlib import Path
 

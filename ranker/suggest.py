@@ -14,10 +14,11 @@ appear on the indexed pages, the most common first ("how to cre" -> "how to crea
 site_words (site, word, pages), which an indexing job fills for its website after the pages are indexed, so a new
 website gets suggestions from its own words, and each browser only sees the words of its own websites.
 """
+
 import re
 
 MAX_SUGGESTIONS = 8
-CANDIDATES = 300                       # matching titles read from the database before ranking them
+CANDIDATES = 300  # matching titles read from the database before ranking them
 _SEPARATORS = re.compile(r"\s+[|\-–—:·]\s+")
 _NUMBERING = re.compile(r"^\d+(\.\d+)*\.?\s+")
 
@@ -91,12 +92,13 @@ def refresh_site_words(cursor, site):
 def _stop_words():
     try:
         from preprocessing.preprocess import _STOP_WORDS
+
         return _STOP_WORDS
-    except Exception:                       # NLTK data missing: no filtering
+    except Exception:  # NLTK data missing: no filtering
         return frozenset()
 
 
-PHRASE_TIMEOUT_MS = 400     # reading the page text for "french pr" is skipped on a very large index
+PHRASE_TIMEOUT_MS = 400  # reading the page text for "french pr" is skipped on a very large index
 
 
 def _regex(text):
@@ -109,12 +111,19 @@ def _following_words(cursor, before, last, sites, limit):
 
     try:
         cursor.execute("SET statement_timeout = %s", (PHRASE_TIMEOUT_MS,))
-        cursor.execute("SELECT lower(m[1]) AS word, count(*) AS n FROM pages AS p, "
-                       "regexp_matches(p.text, %s, 'gi') AS m "
-                       "WHERE p.text ILIKE %s AND (%s::text[] IS NULL OR p.site = ANY(%s::text[])) "
-                       "GROUP BY 1 ORDER BY n DESC, word LIMIT %s",
-                       ("\\m" + _regex(before) + "\\s+(" + _regex(last) + "[[:alnum:]]*)",
-                        "%" + _like(before + " " + last) + "%", sites, sites, limit))
+        cursor.execute(
+            "SELECT lower(m[1]) AS word, count(*) AS n FROM pages AS p, "
+            "regexp_matches(p.text, %s, 'gi') AS m "
+            "WHERE p.text ILIKE %s AND (%s::text[] IS NULL OR p.site = ANY(%s::text[])) "
+            "GROUP BY 1 ORDER BY n DESC, word LIMIT %s",
+            (
+                "\\m" + _regex(before) + "\\s+(" + _regex(last) + "[[:alnum:]]*)",
+                "%" + _like(before + " " + last) + "%",
+                sites,
+                sites,
+                limit,
+            ),
+        )
         words = [word for word, _ in cursor.fetchall() if word != last]
     except psycopg2.errors.QueryCanceled:
         cursor.connection.rollback()
@@ -132,17 +141,18 @@ def complete_last_word(cursor, typed, sites=None, limit=MAX_SUGGESTIONS):
     stop = _stop_words()
     prefix = (head + " ") if head else ""
     phrase = []
-    if head:      # "french pr": the words that really follow "french" on the pages first ("french press")
+    if head:  # "french pr": the words that really follow "french" on the pages first ("french press")
         before = head.split()[-1].lower()
         phrase = _following_words(cursor, before, last, sites, limit)
     cursor.execute("SELECT to_regclass('site_words') IS NOT NULL")
     if not cursor.fetchone()[0]:
         return [prefix + word for word in phrase][:limit]
-    cursor.execute("SELECT word, SUM(pages) AS n FROM site_words WHERE word LIKE %s "
-                   "AND (%s::text[] IS NULL OR site = ANY(%s::text[])) GROUP BY word ORDER BY n DESC, word LIMIT %s",
-                   (_like(last) + "%", sites, sites, limit * 3))
-    words = phrase + [word for word, _ in cursor.fetchall()
-                      if word not in stop and word != last and word not in phrase]
+    cursor.execute(
+        "SELECT word, SUM(pages) AS n FROM site_words WHERE word LIKE %s "
+        "AND (%s::text[] IS NULL OR site = ANY(%s::text[])) GROUP BY word ORDER BY n DESC, word LIMIT %s",
+        (_like(last) + "%", sites, sites, limit * 3),
+    )
+    words = phrase + [word for word, _ in cursor.fetchall() if word not in stop and word != last and word not in phrase]
     return [prefix + word for word in words][:limit]
 
 
@@ -152,14 +162,16 @@ def suggest(cursor, typed, limit=MAX_SUGGESTIONS, sites=None):
     if len(typed) < 2:
         return []
     pattern = "%" + _like(typed) + "%"
-    cursor.execute("SELECT title FROM pages WHERE title ILIKE %s AND (%s::text[] IS NULL OR site = ANY(%s::text[])) "
-                   "ORDER BY length(title) LIMIT %s",
-                   (pattern, sites, sites, CANDIDATES))
+    cursor.execute(
+        "SELECT title FROM pages WHERE title ILIKE %s AND (%s::text[] IS NULL OR site = ANY(%s::text[])) "
+        "ORDER BY length(title) LIMIT %s",
+        (pattern, sites, sites, CANDIDATES),
+    )
     found = rank_suggestions([row[0] for row in cursor.fetchall()], typed, limit)
     if len(found) < limit:
         shown = [title.lower() for title in found]
         for text in complete_last_word(cursor, typed, sites, limit):
-            if not any(text.lower() in title for title in shown):      # "inverted" is in "Inverted index"
+            if not any(text.lower() in title for title in shown):  # "inverted" is in "Inverted index"
                 found.append(text)
                 shown.append(text.lower())
             if len(found) >= limit:

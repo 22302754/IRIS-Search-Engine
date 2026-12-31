@@ -8,12 +8,12 @@ and identical pages are skipped, so it is safe to run again with a newer file.
 Run from the repository root (DATABASE_URL must be set in the shell or in .env):
     python -m crawler.load_jsonl crawler/output/pages.jsonl
 """
+
 import argparse
 import sys
 import time
 
-from crawler.pipelines import (PAGE_COLUMNS, UPDATE_COLUMNS, database_url, ensure_pages_table,
-                               read_jsonl, table_columns)
+from crawler.pipelines import PAGE_COLUMNS, UPDATE_COLUMNS, database_url, ensure_pages_table, read_jsonl, table_columns
 
 
 def main(argv=None):
@@ -23,14 +23,16 @@ def main(argv=None):
 
     url = database_url()
     if not url:
-        sys.exit("DATABASE_URL is not set. Add it to .env, e.g. "
-                 "DATABASE_URL=postgresql://postgres:password@localhost:5432/iris")
+        sys.exit(
+            "DATABASE_URL is not set. Add it to .env, e.g. "
+            "DATABASE_URL=postgresql://postgres:password@localhost:5432/iris"
+        )
     import psycopg2
     from psycopg2.extras import execute_values
 
     started = time.time()
     deleted = set()
-    pages = read_jsonl(args.file, deleted)     # newest record per URL
+    pages = read_jsonl(args.file, deleted)  # newest record per URL
     conn = psycopg2.connect(url)
     cur = conn.cursor()
     ensure_pages_table(cur)
@@ -48,10 +50,10 @@ def main(argv=None):
         elif has_hash and row.get("content_hash") and in_table[page_url] != row["content_hash"]:
             changed.append([row.get(c) for c in update_cols] + [page_url])
 
-    if new_rows:                               # one round trip per 500 rows: fast even on a cloud server
+    if new_rows:  # one round trip per 500 rows: fast even on a cloud server
         execute_values(cur, f"INSERT INTO pages ({', '.join(insert_cols)}) VALUES %s", new_rows, page_size=500)
     removed = [[u] for u in deleted if u in in_table]
-    if removed:                                # pages the crawler removed (stub, copy or gone)
+    if removed:  # pages the crawler removed (stub, copy or gone)
         cur.executemany("DELETE FROM pages WHERE url = %s", removed)
     if changed:
         cur.executemany(f"UPDATE pages SET {', '.join(c + ' = %s' for c in update_cols)} WHERE url = %s", changed)
@@ -60,9 +62,11 @@ def main(argv=None):
     total = cur.fetchone()[0]
     conn.close()
     same = len(pages) - len(new_rows) - len(changed)
-    print(f"Added {len(new_rows)} pages, updated {len(changed)} changed pages, removed {len(removed)} old pages, "
-          f"skipped {same} unchanged. "
-          f"The table now has {total} pages ({time.time() - started:.1f} s).")
+    print(
+        f"Added {len(new_rows)} pages, updated {len(changed)} changed pages, removed {len(removed)} old pages, "
+        f"skipped {same} unchanged. "
+        f"The table now has {total} pages ({time.time() - started:.1f} s)."
+    )
 
 
 if __name__ == "__main__":

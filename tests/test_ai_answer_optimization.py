@@ -1,7 +1,7 @@
 """Regression tests for cached sentence terms in the extractive assistant."""
 
-from ranker.answer import _sentence_score, _similar, _similar_terms
 from preprocessing.preprocess import preprocess
+from ranker.answer import _sentence_score, _similar, _similar_terms
 
 
 def test_similarity_of_preprocessed_terms_matches_original_sentence_similarity():
@@ -20,9 +20,9 @@ def test_cached_sentence_words_keep_the_same_weight_and_definition_bonus():
     terms = ["invert", "index", "document"]
     idf = {"invert": 1.1, "index": 0.8, "document": 0.7}
     expected = _sentence_score(sentence, terms, idf, True)
-    cached = _sentence_score(sentence, terms, idf, True,
-                             words=set(preprocess(sentence)),
-                             total_weight=sum(idf[t] for t in terms))
+    cached = _sentence_score(
+        sentence, terms, idf, True, words=set(preprocess(sentence)), total_weight=sum(idf[t] for t in terms)
+    )
     assert cached == expected
 
 

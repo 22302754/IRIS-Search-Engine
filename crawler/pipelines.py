@@ -8,6 +8,7 @@ Each item has action = "new" (insert) or "update" (the page changed since the la
 Both pipelines give the spider the pages saved in earlier runs, so a new crawl only adds
 new pages and rewrites changed ones.
 """
+
 import json
 import os
 from pathlib import Path
@@ -17,11 +18,36 @@ ROOT = HERE.parent
 
 # Columns the crawler can fill. Only the ones that exist in the table are written,
 # so the pipeline also works with the minimal contract table pages(id, url, title, text, crawled_at).
-PAGE_COLUMNS = ["url", "site", "title", "description", "language", "text", "word_count",
-                "content_hash", "etag", "last_modified", "crawled_at", "updated_at", "emphasis", "image_url"]
+PAGE_COLUMNS = [
+    "url",
+    "site",
+    "title",
+    "description",
+    "language",
+    "text",
+    "word_count",
+    "content_hash",
+    "etag",
+    "last_modified",
+    "crawled_at",
+    "updated_at",
+    "emphasis",
+    "image_url",
+]
 # Columns rewritten when a page changed (url, site and crawled_at stay as they were)
-UPDATE_COLUMNS = ["title", "description", "language", "text", "word_count",
-                  "content_hash", "etag", "last_modified", "updated_at", "emphasis", "image_url"]
+UPDATE_COLUMNS = [
+    "title",
+    "description",
+    "language",
+    "text",
+    "word_count",
+    "content_hash",
+    "etag",
+    "last_modified",
+    "updated_at",
+    "emphasis",
+    "image_url",
+]
 
 CREATE_PAGES_SQL = (HERE / "pages_table.sql").read_text(encoding="utf-8")
 
@@ -54,8 +80,10 @@ def ensure_pages_table(cur):
 
 
 def table_columns(cur):
-    cur.execute("SELECT column_name FROM information_schema.columns "
-                "WHERE table_schema = current_schema() AND table_name = 'pages'")
+    cur.execute(
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_schema = current_schema() AND table_name = 'pages'"
+    )
     return {row[0] for row in cur.fetchall()}
 
 
@@ -118,6 +146,7 @@ class PostgresPipeline:
     Each batch is written by a one-thread pool (ThreadPoolExecutor), so the crawler's event loop never waits for
     the database: on Render every query is a round trip to the cloud database, and while the loop waited, none of
     the parallel downloads could move on. One worker keeps the batches in order."""
+
     BATCH = 25
 
     def __init__(self):
@@ -177,13 +206,15 @@ class PostgresPipeline:
 
         self.insert_values = [c for c in self.insert_cols if c != "updated_at"]
         self.update_values = [c for c in self.update_cols if c != "updated_at"]
-        self.insert_sql = (f"INSERT INTO pages ({', '.join(self.insert_cols)}) "
-                           f"VALUES ({', '.join(value(c) for c in self.insert_cols)})")
-        self.update_sql = (f"UPDATE pages SET {', '.join(c + ' = ' + value(c) for c in self.update_cols)} "
-                           f"WHERE url = %s")
+        self.insert_sql = (
+            f"INSERT INTO pages ({', '.join(self.insert_cols)}) "
+            f"VALUES ({', '.join(value(c) for c in self.insert_cols)})"
+        )
+        self.update_sql = f"UPDATE pages SET {', '.join(c + ' = ' + value(c) for c in self.update_cols)} WHERE url = %s"
         # a page that is already there (e.g. two addresses for one page) is left as it is, like before
-        self.insert_values_sql = (f"INSERT INTO pages ({', '.join(self.insert_cols)}) VALUES %s "
-                                  f"ON CONFLICT (url) DO NOTHING")
+        self.insert_values_sql = (
+            f"INSERT INTO pages ({', '.join(self.insert_cols)}) VALUES %s ON CONFLICT (url) DO NOTHING"
+        )
         self.insert_template = "(" + ", ".join(value(c) for c in self.insert_cols) + ")"
 
     def process_item(self, item, spider=None):
@@ -204,7 +235,7 @@ class PostgresPipeline:
     def _write_logged(self, items, spider):
         try:
             self._write(items)
-        except Exception as exc:                  # one lost batch must not stop the crawl
+        except Exception as exc:  # one lost batch must not stop the crawl
             spider.logger.error("Could not save %d pages to PostgreSQL: %s", len(items), exc)
             try:
                 self.conn.rollback()
@@ -229,13 +260,21 @@ class PostgresPipeline:
                 cur.execute("DELETE FROM pages WHERE url = ANY(%s)", [deletes])
                 self.deleted += cur.rowcount
             if updates:
-                execute_batch(cur, self.update_sql,
-                              [[i.get(c) for c in self.update_values] + [i["url"]] for i in updates], page_size=100)
+                execute_batch(
+                    cur,
+                    self.update_sql,
+                    [[i.get(c) for c in self.update_values] + [i["url"]] for i in updates],
+                    page_size=100,
+                )
                 self.updated += len(updates)
             if inserts:
-                execute_values(cur, self.insert_values_sql,
-                               [[i.get(c) for c in self.insert_values] for i in inserts],
-                               template=self.insert_template, page_size=100)
+                execute_values(
+                    cur,
+                    self.insert_values_sql,
+                    [[i.get(c) for c in self.insert_values] for i in inserts],
+                    template=self.insert_template,
+                    page_size=100,
+                )
                 self.inserted += cur.rowcount if cur.rowcount >= 0 else len(inserts)
         self.conn.commit()
 
@@ -243,14 +282,18 @@ class PostgresPipeline:
         spider = spider or self.crawler.spider
         if self.conn is None:
             return
-        if self.writer is not None:               # the batches still being written finish first
+        if self.writer is not None:  # the batches still being written finish first
             self.writer.shutdown(wait=True)
             self.writer = None
         self.flush()
         self.conn.commit()
         self.conn.close()
-        spider.logger.info("PostgreSQL: %d new rows inserted, %d changed rows updated, %d old rows removed.",
-                           self.inserted, self.updated, self.deleted)
+        spider.logger.info(
+            "PostgreSQL: %d new rows inserted, %d changed rows updated, %d old rows removed.",
+            self.inserted,
+            self.updated,
+            self.deleted,
+        )
 
 
 # --------------------------------------------------------------------------- JSON Lines
@@ -274,8 +317,9 @@ class JsonLinesPipeline:
         old = read_jsonl(self.path)
         spider.load_known(old.values())
         if old:
-            spider.logger.info("JSON Lines: %d pages already in %s (new and changed pages are appended).",
-                               len(old), self.path)
+            spider.logger.info(
+                "JSON Lines: %d pages already in %s (new and changed pages are appended).", len(old), self.path
+            )
         self.file = self.path.open("a", encoding="utf-8")
 
     def process_item(self, item, spider=None):

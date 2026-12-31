@@ -8,6 +8,7 @@ Two kinds of duplicates are blocked:
 Already-saved URLs and hashes are loaded from the database / JSON Lines file at start,
 so running the crawler again only adds new pages.
 """
+
 from crawler.cleaner import canonicalize
 
 

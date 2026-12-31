@@ -8,6 +8,7 @@ While the crawl runs, the job row is updated every PROGRESS_SECONDS with the pag
 the crawl queue (crawler.queue_view), and the row's stop_requested flag is checked: "Stop indexing" closes the
 spider, and the pages saved until then are still indexed, so they can be searched.
 """
+
 import os
 import sys
 import tempfile
@@ -15,7 +16,7 @@ import traceback
 from contextlib import closing
 from pathlib import Path
 
-PROGRESS_SECONDS = 0.5          # also how quickly "Stop indexing" is noticed
+PROGRESS_SECONDS = 0.5  # also how quickly "Stop indexing" is noticed
 
 
 def _connect():
@@ -41,7 +42,7 @@ class JobReporter:
         self.connection = None
         self.loop = None
         self.stopping = False
-        self.writer = None              # one background thread for the progress writes
+        self.writer = None  # one background thread for the progress writes
         self.pending = None
 
     def progress(self, spider):
@@ -74,10 +75,10 @@ class JobReporter:
         one-thread pool, so the parallel downloads never wait for the cloud database."""
         if self.pending is not None and not self.pending.done():
             if not wait:
-                return                    # the previous write is still on its way: skip this tick
+                return  # the previous write is still on its way: skip this tick
             self.pending.result()
         progress = self.progress(spider)
-        if wait:                          # the last write, when the spider closes
+        if wait:  # the last write, when the spider closes
             self._finish(spider, self._safe_write(spider, progress, extra))
             return
         if self.writer is None:
@@ -90,12 +91,13 @@ class JobReporter:
             from twisted.internet import reactor
 
             reactor.callFromThread(self._finish, spider, future.result())
+
         self.pending.add_done_callback(done)
 
     def _safe_write(self, spider, progress, extra):
         try:
             return self._write(progress, extra)
-        except Exception as exc:          # a lost connection must not end the crawl
+        except Exception as exc:  # a lost connection must not end the crawl
             spider.logger.warning("Could not save the job progress: %s", exc)
             self.connection = None
             return False
@@ -105,9 +107,9 @@ class JobReporter:
         if stop and not self.stopping and self.crawler.engine is not None:
             self.stopping = True
             spider.logger.info("Stop indexing was pressed: closing the crawl.")
-            try:                         # "fast": drop the downloads in progress instead of waiting for them
+            try:  # "fast": drop the downloads in progress instead of waiting for them
                 self.crawler.engine.close_spider(spider, "stopped", mode="fast")
-            except TypeError:            # Scrapy older than 2.14 has no mode
+            except TypeError:  # Scrapy older than 2.14 has no mode
                 self.crawler.engine.close_spider(spider, "stopped")
 
     def spider_opened(self, spider):
@@ -150,30 +152,33 @@ def crawl(job, workdir):
     IrisSpider.tracker = tracker
     IrisSpider.icons = {}
     settings = Settings()
-    settings.setdict({
-        "SCHEDULER": "crawler.queue_view.ObservedScheduler",
-        "IRIS_JSONL_FILE": str(Path(workdir) / "pages.jsonl"),
-        "IRIS_STATS_FILE": str(Path(workdir) / "crawl_stats.json"),
-        "LOG_LEVEL": os.environ.get("IRIS_JOB_LOG_LEVEL", "INFO"),
-        "TELNETCONSOLE_ENABLED": False,
-        # a pool of CRAWL_WORKERS parallel downloads (supervisor: "thread pooling" to make indexing faster):
-        # the engine keeps up to 16 pages downloading at once and takes the next link from the queue as soon as
-        # one finishes; robots.txt is still obeyed. DNS look-ups run in a pool of threads of the same size.
-        "CONCURRENT_REQUESTS": CRAWL_WORKERS,
-        "CONCURRENT_REQUESTS_PER_DOMAIN": CRAWL_WORKERS,
-        "DOWNLOAD_DELAY": 0,
-        "RANDOMIZE_DOWNLOAD_DELAY": False,
-        "AUTOTHROTTLE_ENABLED": False,
-        "REACTOR_THREADPOOL_MAXSIZE": CRAWL_WORKERS,
-    }, priority="cmdline")
-    if os.environ.get("IRIS_JOB_DELAY"):                       # tests crawl a local site faster
+    settings.setdict(
+        {
+            "SCHEDULER": "crawler.queue_view.ObservedScheduler",
+            "IRIS_JSONL_FILE": str(Path(workdir) / "pages.jsonl"),
+            "IRIS_STATS_FILE": str(Path(workdir) / "crawl_stats.json"),
+            "LOG_LEVEL": os.environ.get("IRIS_JOB_LOG_LEVEL", "INFO"),
+            "TELNETCONSOLE_ENABLED": False,
+            # a pool of CRAWL_WORKERS parallel downloads (supervisor: "thread pooling" to make indexing faster):
+            # the engine keeps up to 16 pages downloading at once and takes the next link from the queue as soon as
+            # one finishes; robots.txt is still obeyed. DNS look-ups run in a pool of threads of the same size.
+            "CONCURRENT_REQUESTS": CRAWL_WORKERS,
+            "CONCURRENT_REQUESTS_PER_DOMAIN": CRAWL_WORKERS,
+            "DOWNLOAD_DELAY": 0,
+            "RANDOMIZE_DOWNLOAD_DELAY": False,
+            "AUTOTHROTTLE_ENABLED": False,
+            "REACTOR_THREADPOOL_MAXSIZE": CRAWL_WORKERS,
+        },
+        priority="cmdline",
+    )
+    if os.environ.get("IRIS_JOB_DELAY"):  # tests crawl a local site faster
         settings.set("DOWNLOAD_DELAY", float(os.environ["IRIS_JOB_DELAY"]), priority="cmdline")
     process = CrawlerProcess(settings=settings, install_root_handler=True)
     crawler = process.create_crawler(IrisSpider)
     reporter = JobReporter(crawler, job["id"], tracker)
     crawler.signals.connect(reporter.spider_opened, signal=signals.spider_opened)
     crawler.signals.connect(reporter.spider_closed, signal=signals.spider_closed)
-    limit = job["max_pages"] or 10 ** 9                         # 0 = no limit: until the website ends or Stop
+    limit = job["max_pages"] or 10**9  # 0 = no limit: until the website ends or Stop
     process.crawl(crawler, start_url=job["url"], max_pages=limit, max_depth=MAX_DEPTH)
     process.start()
     stats = crawler.stats.get_stats() if crawler.stats else {}
@@ -208,13 +213,14 @@ def run_job(job_id):
         connection.autocommit = True
         with connection.cursor() as cursor:
             current = get_job(cursor, job_id)
-            final = "stopped" if stopped or current["stop_requested"] else "done"   # Stop while building
+            final = "stopped" if stopped or current["stop_requested"] else "done"  # Stop while building
             progress = dict(current["progress"] or {})
-            progress["index"] = {key: result.get(key) for key in ("mode", "changed_pages", "documents", "terms",
-                                                                   "postings", "seconds")}
+            progress["index"] = {
+                key: result.get(key) for key in ("mode", "changed_pages", "documents", "terms", "postings", "seconds")
+            }
             if reason not in ("finished", "stopped"):
                 progress["finish_reason"] = reason
-            ended = {} if current["finished_at"] else {"finished_at": _now()}   # a stop already set the time
+            ended = {} if current["finished_at"] else {"finished_at": _now()}  # a stop already set the time
             update_job(cursor, job_id, status=final, progress=progress, **ended)
             # the weekly re-index refreshes this many pages: what the user collected before the site ended or Stop
             cursor.execute("SELECT count(*) FROM pages WHERE site = %s", (job["site"],))
@@ -225,14 +231,14 @@ def run_job(job_id):
 
             set_site_icon(cursor, job["site"], IrisSpider.icons.get(job["site"]) or None)
         print(f"Job {job_id}: {final} ({reason}); index {result.get('mode')} in {result.get('seconds')} s.")
-        try:                       # after "Done"/"Stopped" is shown: the words for suggestions while typing
+        try:  # after "Done"/"Stopped" is shown: the words for suggestions while typing
             from ranker.suggest import refresh_site_words
 
             with connection.cursor() as cursor:
                 refresh_site_words(cursor, job["site"])
         except Exception:
             traceback.print_exc()
-        try:                       # and fresh planner statistics for fast searches
+        try:  # and fresh planner statistics for fast searches
             vacuum_index(connection=connection)
         except Exception:
             traceback.print_exc()

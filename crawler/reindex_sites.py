@@ -7,6 +7,7 @@ Each website in indexed_sites gets a normal indexing job (crawl_jobs), run one a
 address and page limit. The crawl is incremental: unchanged pages are only checked, changed pages are rewritten,
 new pages are added up to the limit, and pages that disappeared are removed.
 """
+
 import os
 import subprocess
 import sys
@@ -32,7 +33,7 @@ def main():
     failures = 0
     for site, url, max_pages in sites:
         job_id = None
-        for _ in range(30):                    # wait (up to 15 min) if a user is indexing from the website now
+        for _ in range(30):  # wait (up to 15 min) if a user is indexing from the website now
             try:
                 with closing(_connect()) as connection, connection.cursor() as cursor:
                     job_id = jobs.create_job(cursor, url, max_pages)

@@ -19,6 +19,7 @@ so the team decides them together and then runs `python3 -m ranker.judging_sheet
 
 Rows are matched by (query_id, page_id). Only rows judged 0 or 1 by both judges are compared.
 """
+
 import argparse
 import csv
 import sys
@@ -50,7 +51,7 @@ def cohen_kappa(pairs):
     b_yes = sum(b for _, b in pairs) / n
     expected = a_yes * b_yes + (1 - a_yes) * (1 - b_yes)
     if expected == 1:
-        return None                      # both judges gave one single label to everything
+        return None  # both judges gave one single label to everything
     return (observed - expected) / (1 - expected)
 
 
@@ -72,8 +73,9 @@ def compare(sheet_a, sheet_b):
     pairs, disagreements = [], []
     for key, row_a in sheet_a.items():
         query_id = row_a["query_id"]
-        entry = per_query.setdefault(query_id, {"query": row_a.get("query", ""), "hits_a": 0, "hits_b": 0,
-                                                "both": 0, "agree": 0, "rows": 0})
+        entry = per_query.setdefault(
+            query_id, {"query": row_a.get("query", ""), "hits_a": 0, "hits_b": 0, "both": 0, "agree": 0, "rows": 0}
+        )
         entry["rows"] += 1
         a = label(row_a)
         b = label(sheet_b[key]) if key in sheet_b else None
@@ -85,8 +87,17 @@ def compare(sheet_a, sheet_b):
         entry["agree"] += a == b
         pairs.append((a, b))
         if a != b:
-            disagreements.append({"query_id": query_id, "rank": row_a.get("rank", ""), "page_id": key[1],
-                                  "title": row_a.get("title", ""), "url": row_a.get("url", ""), "a": a, "b": b})
+            disagreements.append(
+                {
+                    "query_id": query_id,
+                    "rank": row_a.get("rank", ""),
+                    "page_id": key[1],
+                    "title": row_a.get("title", ""),
+                    "url": row_a.get("url", ""),
+                    "a": a,
+                    "b": b,
+                }
+            )
     compared = len(pairs)
     agreed = sum(a == b for a, b in pairs)
     kappa = cohen_kappa(pairs)
@@ -130,32 +141,49 @@ def _fmt(x, digits=2):
 def report(result, name_a, name_b, markdown=False):
     lines = []
     if markdown:
-        lines += [f"| Query | Judged by both | P@10 ({name_a}) | P@10 ({name_b}) | Agreement |",
-                  "| --- | ---: | ---: | ---: | ---: |"]
+        lines += [
+            f"| Query | Judged by both | P@10 ({name_a}) | P@10 ({name_b}) | Agreement |",
+            "| --- | ---: | ---: | ---: | ---: |",
+        ]
         for qid, e in result["per_query"].items():
             agree = e["agree"] / e["both"] if e["both"] else None
-            lines.append(f"| {qid} {e['query']} | {e['both']} | {e['hits_a'] / 10:.1f} | {e['hits_b'] / 10:.1f} | "
-                         f"{'–' if agree is None else f'{agree:.0%}'} |")
-        lines += ["", f"Rows judged by both: **{result['compared']}**. Percent agreement: "
-                      f"**{_fmt(result['percent_agreement'] and result['percent_agreement'] * 100, 1)}%**. "
-                      f"Cohen's kappa: **{_fmt(result['kappa'])}** ({result['kappa_words']})."]
+            lines.append(
+                f"| {qid} {e['query']} | {e['both']} | {e['hits_a'] / 10:.1f} | {e['hits_b'] / 10:.1f} | "
+                f"{'–' if agree is None else f'{agree:.0%}'} |"
+            )
+        lines += [
+            "",
+            f"Rows judged by both: **{result['compared']}**. Percent agreement: "
+            f"**{_fmt(result['percent_agreement'] and result['percent_agreement'] * 100, 1)}%**. "
+            f"Cohen's kappa: **{_fmt(result['kappa'])}** ({result['kappa_words']}).",
+        ]
     else:
         lines.append(f"{'Query':<44} both  P@10 {name_a:<6} P@10 {name_b:<6} agree")
         for qid, e in result["per_query"].items():
             agree = e["agree"] / e["both"] if e["both"] else None
-            lines.append(f"{(qid + ' ' + e['query'])[:43]:<44} {e['both']:>4}  {e['hits_a'] / 10:>9.1f}  "
-                         f"{e['hits_b'] / 10:>9.1f}  {'–' if agree is None else f'{agree:.0%}':>5}")
+            lines.append(
+                f"{(qid + ' ' + e['query'])[:43]:<44} {e['both']:>4}  {e['hits_a'] / 10:>9.1f}  "
+                f"{e['hits_b'] / 10:>9.1f}  {'–' if agree is None else f'{agree:.0%}':>5}"
+            )
         pa = result["percent_agreement"]
-        lines += ["", f"Rows judged by both judges: {result['compared']}",
-                  f"Percent agreement: {'–' if pa is None else f'{pa:.1%}'}",
-                  f"Cohen's kappa: {_fmt(result['kappa'], 3)} ({result['kappa_words']})"]
+        lines += [
+            "",
+            f"Rows judged by both judges: {result['compared']}",
+            f"Percent agreement: {'–' if pa is None else f'{pa:.1%}'}",
+            f"Cohen's kappa: {_fmt(result['kappa'], 3)} ({result['kappa_words']})",
+        ]
     if result["disagreements"]:
         lines += ["", f"Disagreements to discuss ({len(result['disagreements'])}):"]
         for d in result["disagreements"]:
-            lines.append(f"  {d['query_id']} #{d['rank']}  {name_a}={d['a']} {name_b}={d['b']}  {d['title'][:50]}  {d['url']}")
+            lines.append(
+                f"  {d['query_id']} #{d['rank']}  {name_a}={d['a']} {name_b}={d['b']}  {d['title'][:50]}  {d['url']}"
+            )
     if result["only_in_b"]:
-        lines += ["", f"Warning: {len(result['only_in_b'])} row(s) of the second sheet are not in the first one "
-                      "(the sheets should be copies of the same file)."]
+        lines += [
+            "",
+            f"Warning: {len(result['only_in_b'])} row(s) of the second sheet are not in the first one "
+            "(the sheets should be copies of the same file).",
+        ]
     return "\n".join(lines)
 
 
@@ -173,8 +201,10 @@ def main(argv=None):
     print(report(result, name_a, name_b, markdown=args.markdown))
     if args.merge:
         open_rows = merge(a, b, args.merge, name_a, name_b)
-        print(f"\nWrote {args.merge}: {open_rows} row(s) still to decide together "
-              f"(empty 'relevant'), then run: python3 -m ranker.judging_sheet --score {args.merge}")
+        print(
+            f"\nWrote {args.merge}: {open_rows} row(s) still to decide together "
+            f"(empty 'relevant'), then run: python3 -m ranker.judging_sheet --score {args.merge}"
+        )
     return result
 
 

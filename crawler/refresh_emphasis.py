@@ -14,6 +14,7 @@ This tool downloads those pages once more, politely, and stores only these two f
 Same politeness as the crawler: robots.txt obeyed, one request per second per site, the IRIS user agent.
 A page that now fails or has become too thin is left as it is; the normal crawl decides about it.
 """
+
 import argparse
 import sys
 
@@ -28,8 +29,14 @@ BATCH = 50
 # The pages are downloaded for about half an hour. One database connection kept open all that time was silently
 # dropped by the network and the next write waited forever (6 Dec 2026), so every batch now uses its own short
 # connection with TCP keep-alives and timeouts, and is retried.
-CONNECT_OPTIONS = {"connect_timeout": 15, "keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10,
-                   "keepalives_count": 5, "options": "-c statement_timeout=60000"}
+CONNECT_OPTIONS = {
+    "connect_timeout": 15,
+    "keepalives": 1,
+    "keepalives_idle": 30,
+    "keepalives_interval": 10,
+    "keepalives_count": 5,
+    "options": "-c statement_timeout=60000",
+}
 WRITE_ATTEMPTS = 4
 
 
@@ -81,14 +88,15 @@ class EmphasisSpider(scrapy.Spider):
         self.rows, self.db_url = rows or [], db_url
         self.pending, self.updated, self.empty, self.failed = [], 0, 0, 0
 
-    async def start(self):                   # Scrapy >= 2.13
+    async def start(self):  # Scrapy >= 2.13
         for request in self.start_requests():
             yield request
 
-    def start_requests(self):                # older Scrapy
+    def start_requests(self):  # older Scrapy
         for page_id, url in self.rows:
-            yield scrapy.Request(url, callback=self.parse, errback=self.on_error,
-                                 cb_kwargs={"page_id": page_id}, dont_filter=True)
+            yield scrapy.Request(
+                url, callback=self.parse, errback=self.on_error, cb_kwargs={"page_id": page_id}, dont_filter=True
+            )
 
     def parse(self, response, page_id):
         if response.status != 200 or not hasattr(response, "text"):
@@ -120,10 +128,13 @@ class EmphasisSpider(scrapy.Spider):
                 with connect(self.db_url) as conn, conn.cursor() as cur:
                     # updated_at moves forward only when the emphasized words changed, so the next incremental
                     # index build re-indexes exactly those pages; image_url '' means "checked, no picture"
-                    cur.executemany("UPDATE pages SET updated_at = CASE WHEN emphasis IS DISTINCT FROM %s AND %s <> '' "
-                                    "THEN now() ELSE updated_at END, "
-                                    "emphasis = CASE WHEN %s <> '' THEN %s ELSE emphasis END, image_url = %s "
-                                    "WHERE id = %s", rows)
+                    cur.executemany(
+                        "UPDATE pages SET updated_at = CASE WHEN emphasis IS DISTINCT FROM %s AND %s <> '' "
+                        "THEN now() ELSE updated_at END, "
+                        "emphasis = CASE WHEN %s <> '' THEN %s ELSE emphasis END, image_url = %s "
+                        "WHERE id = %s",
+                        rows,
+                    )
                 conn.close()
                 break
             except psycopg2.OperationalError as exc:
@@ -139,8 +150,12 @@ class EmphasisSpider(scrapy.Spider):
 
     def closed(self, reason):
         self.flush()
-        self.logger.info("Done: %d pages updated, %d without emphasized words or picture, %d failed or too thin.",
-                         self.updated, self.empty, self.failed)
+        self.logger.info(
+            "Done: %d pages updated, %d without emphasized words or picture, %d failed or too thin.",
+            self.updated,
+            self.empty,
+            self.failed,
+        )
 
 
 def main(argv=None):

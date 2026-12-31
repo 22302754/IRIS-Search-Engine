@@ -38,6 +38,7 @@ explain() repeats the TF-IDF / cosine calculation of rank() for one page, word b
 can be shown and checked:  cosine = sum(w_q * w_d) / (|q| * |d|),  w = tf * ln(1 + N / df),
 score = (cosine + title bonus + formatting bonus + address bonus) x NAVIGATION_FACTOR for a navigation page.
 """
+
 import math
 import re
 from collections import Counter
@@ -46,29 +47,54 @@ from urllib.parse import unquote
 
 from preprocessing.preprocess import preprocess
 
-
 TITLE_BONUS = 0.1
 FORMAT_BONUS = 0.05
 URL_BONUS = 0.05
 
 # parts of an address that say nothing about the page
-_URL_NOISE = {"http", "https", "www", "html", "htm", "php", "asp", "aspx", "index", "en", "tr", "latest", "stable",
-              "current", "dev", "docs", "doc", "com", "org", "net", "edu", "io", "uk", "wiki", "htmledition", "html5"}
+_URL_NOISE = {
+    "http",
+    "https",
+    "www",
+    "html",
+    "htm",
+    "php",
+    "asp",
+    "aspx",
+    "index",
+    "en",
+    "tr",
+    "latest",
+    "stable",
+    "current",
+    "dev",
+    "docs",
+    "doc",
+    "com",
+    "org",
+    "net",
+    "edu",
+    "io",
+    "uk",
+    "wiki",
+    "htmledition",
+    "html5",
+}
 NAVIGATION_FACTOR = 0.5
 
 # Pages that list or announce topics instead of explaining them.
 _NAVIGATION_URL = re.compile(
-    r"/news(/[\d.]+x)?\.html$"                   # Scrapy release notes
-    r"|/whatsnew/"                               # Python "What's New"
-    r"|/changes/?$"                              # Flask changelog
-    r"|/contents(-\d+)?\.html$"                  # tables of contents (Python, IR book)
-    r"|/irbook\.html$"                           # IR book front page
+    r"/news(/[\d.]+x)?\.html$"  # Scrapy release notes
+    r"|/whatsnew/"  # Python "What's New"
+    r"|/changes/?$"  # Flask changelog
+    r"|/contents(-\d+)?\.html$"  # tables of contents (Python, IR book)
+    r"|/irbook\.html$"  # IR book front page
     r"|/genindex"
-    r"|^https?://[^/]+/(docs/)?(en/)?(latest|stable|current)/?$"       # documentation front pages
+    r"|^https?://[^/]+/(docs/)?(en/)?(latest|stable|current)/?$"  # documentation front pages
     r"|^https?://docs\.python\.org/3/?$",
-    re.IGNORECASE)
-_NAVIGATION_TITLE = re.compile(r"\brelease notes\b|\bwhat.s new\b|\bchangelog\b|^(table of )?contents$",
-                               re.IGNORECASE)
+    re.IGNORECASE,
+)
+_NAVIGATION_TITLE = re.compile(r"\brelease notes\b|\bwhat.s new\b|\bchangelog\b|^(table of )?contents$", re.IGNORECASE)
 
 
 def is_navigation_page(url, title):
@@ -149,8 +175,7 @@ def boost_titles(cursor, ranked, query):
     boosted = []
     for page_id, score in ranked:
         title, url = pages.get(page_id, (None, None))
-        boosted.append((page_id, final_score(score, title_share(terms, title), 0,
-                                             is_navigation_page(url, title))))
+        boosted.append((page_id, final_score(score, title_share(terms, title), 0, is_navigation_page(url, title))))
     return sorted(boosted, key=lambda pair: (-pair[1], pair[0]))
 
 
@@ -174,10 +199,12 @@ def keep_matching_pages(cursor, ranked, query, site=None):
     terms = query_terms(query)
     stats, _ = term_stats(cursor, terms)
     if not terms or len(stats) < len(terms) or not ranked:
-        return []                                   # a query word is not in the collection at all
+        return []  # a query word is not in the collection at all
     page_ids = [page_id for page_id, _ in ranked]
-    sql = ("SELECT p.page_id FROM postings AS p JOIN pages AS pg ON pg.id = p.page_id "
-           "WHERE p.term_id = ANY(%s) AND p.page_id = ANY(%s)")
+    sql = (
+        "SELECT p.page_id FROM postings AS p JOIN pages AS pg ON pg.id = p.page_id "
+        "WHERE p.term_id = ANY(%s) AND p.page_id = ANY(%s)"
+    )
     params = [[term_id for term_id, _ in stats.values()], page_ids]
     if site:
         sql += " AND pg.site = %s"
@@ -235,15 +262,38 @@ def explain(cursor, query, page_id):
     rows = []
     for term, query_tf in terms.items():
         if term not in stats:
-            rows.append({"term": term, "in_index": False, "df": 0, "idf": 0.0, "query_tf": query_tf,
-                         "query_weight": 0.0, "page_tf": 0, "page_weight": 0.0, "product": 0.0, "emph": 0})
+            rows.append(
+                {
+                    "term": term,
+                    "in_index": False,
+                    "df": 0,
+                    "idf": 0.0,
+                    "query_tf": query_tf,
+                    "query_weight": 0.0,
+                    "page_tf": 0,
+                    "page_weight": 0.0,
+                    "product": 0.0,
+                    "emph": 0,
+                }
+            )
             continue
         df = stats[term][1]
         idf = math.log(1 + n_pages / df) if df else 0.0
         page_tf = tf_in_page.get(term, 0)
-        rows.append({"term": term, "in_index": True, "df": df, "idf": idf, "query_tf": query_tf,
-                     "query_weight": query_tf * idf, "page_tf": page_tf, "page_weight": page_tf * idf,
-                     "product": query_tf * idf * page_tf * idf, "emph": emph_in_page.get(term, 0)})
+        rows.append(
+            {
+                "term": term,
+                "in_index": True,
+                "df": df,
+                "idf": idf,
+                "query_tf": query_tf,
+                "query_weight": query_tf * idf,
+                "page_tf": page_tf,
+                "page_weight": page_tf * idf,
+                "product": query_tf * idf * page_tf * idf,
+                "emph": emph_in_page.get(term, 0),
+            }
+        )
 
     dot = sum(r["product"] for r in rows)
     query_norm = math.sqrt(sum(r["query_weight"] ** 2 for r in rows))
@@ -259,17 +309,32 @@ def explain(cursor, query, page_id):
     address_share = url_share(terms, page[2])
     return {
         "page": {"id": page[0], "title": title, "url": page[2], "site": page[3], "words": page[4]},
-        "n_pages": n_pages, "terms": rows, "dot": dot, "query_norm": query_norm, "page_norm": page_norm,
-        "cosine": cosine, "title_terms": title_terms, "title_share": share, "title_bonus_max": TITLE_BONUS,
-        "title_bonus": TITLE_BONUS * share, "emph_terms": emph_terms, "format_share": format_share,
-        "format_bonus_max": FORMAT_BONUS, "format_bonus": FORMAT_BONUS * format_share,
-        "navigation": navigation, "navigation_factor": NAVIGATION_FACTOR,
-        "url_terms": address_terms, "url_share": address_share, "url_bonus_max": URL_BONUS,
+        "n_pages": n_pages,
+        "terms": rows,
+        "dot": dot,
+        "query_norm": query_norm,
+        "page_norm": page_norm,
+        "cosine": cosine,
+        "title_terms": title_terms,
+        "title_share": share,
+        "title_bonus_max": TITLE_BONUS,
+        "title_bonus": TITLE_BONUS * share,
+        "emph_terms": emph_terms,
+        "format_share": format_share,
+        "format_bonus_max": FORMAT_BONUS,
+        "format_bonus": FORMAT_BONUS * format_share,
+        "navigation": navigation,
+        "navigation_factor": NAVIGATION_FACTOR,
+        "url_terms": address_terms,
+        "url_share": address_share,
+        "url_bonus_max": URL_BONUS,
         "url_bonus": URL_BONUS * address_share,
         "score": final_score(cosine, share, format_share, navigation, address_share),
         "all_terms_present": all(r["page_tf"] > 0 for r in rows) and bool(rows),
         "matches": matches_query(terms, in_text, page[2], page[1], page[5]),
-        "found_elsewhere": [(term, place) for term, place in
-                            sorted(where_found(terms, in_text, page[2], page[1], page[5]).items())
-                            if place not in ("text", None)],
+        "found_elsewhere": [
+            (term, place)
+            for term, place in sorted(where_found(terms, in_text, page[2], page[1], page[5]).items())
+            if place not in ("text", None)
+        ],
     }

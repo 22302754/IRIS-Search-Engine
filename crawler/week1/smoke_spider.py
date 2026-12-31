@@ -7,6 +7,7 @@ of every page. It obeys robots.txt and waits between requests.
 Run (from the repository root):
     scrapy runspider crawler/week1/smoke_spider.py -a start_url=https://books.toscrape.com/ -O crawler/week1/sample_pages.json
 """
+
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
@@ -17,10 +18,10 @@ class TestSpider(scrapy.Spider):
     name = "iris_test"
 
     custom_settings = {
-        "ROBOTSTXT_OBEY": True,            # respect robots.txt (RFC 9309)
-        "DOWNLOAD_DELAY": 1.0,             # 1 second between requests
+        "ROBOTSTXT_OBEY": True,  # respect robots.txt (RFC 9309)
+        "DOWNLOAD_DELAY": 1.0,  # 1 second between requests
         "CONCURRENT_REQUESTS_PER_DOMAIN": 1,
-        "CLOSESPIDER_PAGECOUNT": 20,       # stop after 20 pages
+        "CLOSESPIDER_PAGECOUNT": 20,  # stop after 20 pages
         "DEPTH_LIMIT": 3,
         "USER_AGENT": "IRIS-StudentCrawler/0.1 (CIU capstone project; +https://github.com/22302754/iris-search-engine)",
         "LOG_LEVEL": "INFO",

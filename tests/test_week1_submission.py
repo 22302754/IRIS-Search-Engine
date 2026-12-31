@@ -47,9 +47,7 @@ def test_missing_robots_file_is_reported_as_allowed(monkeypatch) -> None:
 
     monkeypatch.setattr(week1_robots_check, "urlopen", missing_robots)
 
-    robots_url, allowed, detail = week1_robots_check.check_url(
-        "https://example.test/path"
-    )
+    robots_url, allowed, detail = week1_robots_check.check_url("https://example.test/path")
 
     assert robots_url == "https://example.test/robots.txt"
     assert allowed is True

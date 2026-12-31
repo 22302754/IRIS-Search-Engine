@@ -3,6 +3,7 @@
 The URLs below are real results from the judging sheet of 24 November 2026; every navigation page in it was
 judged not relevant (docs/report/evaluation-section.md).
 """
+
 import os
 
 import pytest
@@ -23,18 +24,36 @@ NAVIGATION = [
     ("https://docs.python.org/3/", "3.15.2 Documentation"),
 ]
 
-CONTENT = [   # judged relevant, or ordinary content pages that must keep their full score
+CONTENT = [  # judged relevant, or ordinary content pages that must keep their full score
     ("https://docs.scrapy.org/en/latest/topics/item-pipeline.html", "Item Pipeline — Scrapy 2.20.0 documentation"),
     ("https://docs.python.org/3/tutorial/index.html", "The Python Tutorial — Python 3.15.0 documentation"),
     ("https://docs.python.org/3/tutorial/datastructures.html", "5. Data Structures — Python 3.15.0 documentation"),
-    ("https://flask.palletsprojects.com/en/stable/blueprints/", "Modular Applications with Blueprints — Flask Documentation (3.1.x)"),
-    ("https://nlp.stanford.edu/IR-book/html/htmledition/references-and-further-reading-6.html", "References and further reading"),
-    ("https://nlp.stanford.edu/IR-book/html/htmledition/stemming-and-lemmatization-1.html", "Stemming and lemmatization"),
+    (
+        "https://flask.palletsprojects.com/en/stable/blueprints/",
+        "Modular Applications with Blueprints — Flask Documentation (3.1.x)",
+    ),
+    (
+        "https://nlp.stanford.edu/IR-book/html/htmledition/references-and-further-reading-6.html",
+        "References and further reading",
+    ),
+    (
+        "https://nlp.stanford.edu/IR-book/html/htmledition/stemming-and-lemmatization-1.html",
+        "Stemming and lemmatization",
+    ),
     ("https://en.wikipedia.org/wiki/PageRank", "PageRank - Wikipedia"),
-    ("https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Flexible_box_layout/Basic_concepts", "Basic concepts of flexbox - CSS | MDN"),
-    ("https://ciu.edu.tr/en/news/ciu-students-win-robotics-award", "CIU students win robotics award | CIU"),   # a news ARTICLE
-    ("https://books.toscrape.com/catalogue/sapiens-a-brief-history-of-humankind_996/index.html", "Sapiens: A Brief History of Humankind | Books to Scrape - Sandbox"),
-    ("https://site.test/3", "Page 3"),                       # a path of "/3" on another site is not the Python docs
+    (
+        "https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Flexible_box_layout/Basic_concepts",
+        "Basic concepts of flexbox - CSS | MDN",
+    ),
+    (
+        "https://ciu.edu.tr/en/news/ciu-students-win-robotics-award",
+        "CIU students win robotics award | CIU",
+    ),  # a news ARTICLE
+    (
+        "https://books.toscrape.com/catalogue/sapiens-a-brief-history-of-humankind_996/index.html",
+        "Sapiens: A Brief History of Humankind | Books to Scrape - Sandbox",
+    ),
+    ("https://site.test/3", "Page 3"),  # a path of "/3" on another site is not the Python docs
     ("https://quotes.toscrape.com/page/6/", "Quotes to Scrape"),
 ]
 
@@ -58,7 +77,7 @@ def test_navigation_factor_halves_the_whole_score():
     plain = final_score(0.6, 1.0, 1.0)
     assert plain == pytest.approx(0.6 + TITLE_BONUS + FORMAT_BONUS)
     assert final_score(0.6, 1.0, 1.0, navigation=True) == pytest.approx(plain * NAVIGATION_FACTOR)
-    assert final_score(0.6, 1.0, 1.0, navigation=False) == plain          # default unchanged for old callers
+    assert final_score(0.6, 1.0, 1.0, navigation=False) == plain  # default unchanged for old callers
 
 
 def test_a_content_page_now_beats_a_stronger_release_notes_page():
@@ -72,10 +91,18 @@ def test_a_navigation_page_still_appears_when_it_is_the_only_match():
 
 # ------------------------------------------------------------------ the search page and /explain on PostgreSQL
 PAGES = [  # (id, url, title, text)
-    (1, "https://docs.scrapy.org/en/latest/news.html", "Release notes — Scrapy",
-     "item pipeline item pipeline item pipeline changes"),
-    (2, "https://docs.scrapy.org/en/latest/topics/item-pipeline.html", "Item Pipeline — Scrapy",
-     "an item pipeline processes every item after it is scraped"),
+    (
+        1,
+        "https://docs.scrapy.org/en/latest/news.html",
+        "Release notes — Scrapy",
+        "item pipeline item pipeline item pipeline changes",
+    ),
+    (
+        2,
+        "https://docs.scrapy.org/en/latest/topics/item-pipeline.html",
+        "Item Pipeline — Scrapy",
+        "an item pipeline processes every item after it is scraped",
+    ),
     (3, "https://docs.scrapy.org/en/latest/topics/settings.html", "Settings — Scrapy", "settings for downloads"),
 ]
 
@@ -91,16 +118,22 @@ def db():
 
     conn = psycopg2.connect(url)
     tfs, dfs, norms = _prepare_index([(i, text) for i, _, _, text in PAGES])
-    with conn.cursor() as cur:   # TEMP tables hide any real tables and disappear with the connection
-        cur.execute("CREATE TEMP TABLE pages (id INTEGER PRIMARY KEY, url TEXT, title TEXT, site TEXT, "
-                    "word_count INTEGER, text TEXT, description TEXT, image_url TEXT)")
+    with conn.cursor() as cur:  # TEMP tables hide any real tables and disappear with the connection
+        cur.execute(
+            "CREATE TEMP TABLE pages (id INTEGER PRIMARY KEY, url TEXT, title TEXT, site TEXT, "
+            "word_count INTEGER, text TEXT, description TEXT, image_url TEXT)"
+        )
         cur.execute("CREATE TEMP TABLE terms (id SERIAL PRIMARY KEY, term TEXT UNIQUE, doc_freq INTEGER)")
-        cur.execute("CREATE TEMP TABLE postings (term_id INTEGER, page_id INTEGER, tf INTEGER, "
-                    "emph SMALLINT NOT NULL DEFAULT 0, PRIMARY KEY (term_id, page_id))")
+        cur.execute(
+            "CREATE TEMP TABLE postings (term_id INTEGER, page_id INTEGER, tf INTEGER, "
+            "emph SMALLINT NOT NULL DEFAULT 0, PRIMARY KEY (term_id, page_id))"
+        )
         cur.execute("CREATE TEMP TABLE page_norms (page_id INTEGER PRIMARY KEY, norm DOUBLE PRECISION)")
         for i, page_url, title, text in PAGES:
-            cur.execute("INSERT INTO pages VALUES (%s, %s, %s, 'scrapy-docs', %s, %s, '', NULL)",
-                        (i, page_url, title, len(text.split()), text))
+            cur.execute(
+                "INSERT INTO pages VALUES (%s, %s, %s, 'scrapy-docs', %s, %s, '', NULL)",
+                (i, page_url, title, len(text.split()), text),
+            )
         for term, df in sorted(dfs.items()):
             cur.execute("INSERT INTO terms (term, doc_freq) VALUES (%s, %s) RETURNING id", (term, df))
             term_id = cur.fetchone()[0]
@@ -121,6 +154,7 @@ def test_search_page_puts_the_content_page_above_the_release_notes(db):
     with db.cursor() as cur:
         notes = explain(cur, "item pipeline", 1)
     assert notes["navigation"] is True
-    assert results[1]["score"] == pytest.approx(notes["score"])                       # page and /explain agree
+    assert results[1]["score"] == pytest.approx(notes["score"])  # page and /explain agree
     assert notes["score"] == pytest.approx(
-        (notes["cosine"] + notes["title_bonus"] + notes["format_bonus"]) * NAVIGATION_FACTOR)
+        (notes["cosine"] + notes["title_bonus"] + notes["format_bonus"]) * NAVIGATION_FACTOR
+    )

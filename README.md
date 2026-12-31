@@ -189,6 +189,7 @@ IRIS-Search-Engine/
 │                       crawl / data-quality / smoke-test reports (paths the tools read and write)
 ├── .github/workflows/  tests on every pull request · twice-weekly re-index
 ├── render.yaml         hosting settings for Render
+├── ruff.toml           code style settings
 └── requirements.txt
 ```
 
@@ -223,6 +224,7 @@ DATABASE_URL=postgresql://...
 | `python3 -m infra.backup_db` · `infra.restore_db backups/<date>` | Back up / restore the database |
 | `python3 -m infra.check_quality` · `infra.smoke_test --base-url <url>` | Data-quality report · time the 20 test queries |
 | `python3 -m pytest` | Run all tests |
+| `ruff format . && ruff check --fix .` | Code style: one format for all files, sorted imports (settings in `ruff.toml`) |
 
 ## Documents
 

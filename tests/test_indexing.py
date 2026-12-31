@@ -3,6 +3,7 @@
 The database tests run in a separate schema `iris_indexing`, dropped afterwards (IRIS_TEST_DATABASE_URL).
 The full-run tests crawl a small website served on 127.0.0.1 by this test.
 """
+
 import functools
 import http.server
 import os
@@ -29,18 +30,26 @@ def test_site_names():
     assert jobs.site_name("http://127.0.0.1:8123/") == "127.0.0.1:8123"
 
 
-@pytest.mark.parametrize("address", ["http://localhost/", "http://127.0.0.1/", "http://10.0.0.5/",
-                                     "http://192.168.1.1/admin", "http://[::1]/"])
+@pytest.mark.parametrize(
+    "address",
+    ["http://localhost/", "http://127.0.0.1/", "http://10.0.0.5/", "http://192.168.1.1/admin", "http://[::1]/"],
+)
 def test_private_addresses_are_refused(address):
     with pytest.raises(jobs.JobError, match="private network|not a website"):
         jobs.normalize_url(address)
 
 
-@pytest.mark.parametrize("address, message", [
-    ("", "Type the address"), ("ftp://files.example.com/", "not a website"), ("just words", "not a website"),
-    ("https://user:secret@example.com/", "user name"), ("https://example.com:8080/", "port 80 or 443"),
-    ("https://" + "a" * 600 + ".com", "too long"),
-])
+@pytest.mark.parametrize(
+    "address, message",
+    [
+        ("", "Type the address"),
+        ("ftp://files.example.com/", "not a website"),
+        ("just words", "not a website"),
+        ("https://user:secret@example.com/", "user name"),
+        ("https://example.com:8080/", "port 80 or 443"),
+        ("https://" + "a" * 600 + ".com", "too long"),
+    ],
+)
 def test_bad_addresses_are_refused(address, message):
     with pytest.raises(jobs.JobError, match=message):
         jobs.normalize_url(address)
@@ -51,9 +60,9 @@ def test_an_address_without_https_gets_it_and_loses_its_fragment():
 
 
 def test_there_is_no_page_limit_any_more():
-    assert jobs.page_limit(None) == jobs.NO_LIMIT == 0          # supervisor: crawl until the end or Stop
+    assert jobs.page_limit(None) == jobs.NO_LIMIT == 0  # supervisor: crawl until the end or Stop
     assert jobs.page_limit("") == 0
-    assert jobs.page_limit("120") == 120                         # re-index keeps what was collected
+    assert jobs.page_limit("120") == 120  # re-index keeps what was collected
 
 
 def test_the_indexing_page_has_no_page_limit_no_depth_and_explains_indexing(monkeypatch):
@@ -97,13 +106,21 @@ def test_the_one_queue_list_shows_each_link_with_its_number_and_status():
     queue.finish("https://s/a", "saved")
     queue.finish("https://s/b", "skipped", "robots.txt")
     rows = [(item["number"], item["url"][-1], item["status"], item["note"]) for item in queue.snapshot()["items"]]
-    assert rows == [(1, "a", "saved", ""), (2, "b", "skipped", "robots.txt"), (3, "c", "downloading", ""),
-                    (4, "d", "waiting", ""), (5, "e", "waiting", "")]
+    assert rows == [
+        (1, "a", "saved", ""),
+        (2, "b", "skipped", "robots.txt"),
+        (3, "c", "downloading", ""),
+        (4, "d", "waiting", ""),
+        (5, "e", "waiting", ""),
+    ]
     assert queue.snapshot()["counts"] == {"saved": 1, "skipped": 1, "error": 0, "downloading": 1, "waiting": 2}
-    queue.cancel_active()                    # Stop indexing: the download in progress and the waiting links end
+    queue.cancel_active()  # Stop indexing: the download in progress and the waiting links end
     shown = queue.snapshot()
     assert [(item["status"], item["note"]) for item in shown["items"][2:]] == [
-        ("skipped", "stopped while downloading"), ("skipped", "stopped before download"), ("skipped", "stopped before download")]
+        ("skipped", "stopped while downloading"),
+        ("skipped", "stopped before download"),
+        ("skipped", "stopped before download"),
+    ]
     assert shown["size"] == 0 and shown["counts"]["skipped"] == 4 and shown["counts"]["waiting"] == 0
 
 
@@ -139,8 +156,9 @@ def test_every_page_links_to_indexing(monkeypatch):
 
 
 def test_a_button_pressed_on_another_website_is_refused():
-    response = app.test_client().post("/indexing/start", json={"url": "https://x.org"},
-                                      headers={"Origin": "https://evil.example"})
+    response = app.test_client().post(
+        "/indexing/start", json={"url": "https://x.org"}, headers={"Origin": "https://evil.example"}
+    )
     assert response.status_code == 403
 
 
@@ -187,7 +205,7 @@ def test_only_one_job_at_a_time_and_stop(database):
     assert jobs.request_stop(cursor) is True
     assert jobs.get_job(cursor, first)["stop_requested"] is True
     cursor.execute("UPDATE crawl_jobs SET updated_at = now() - interval '10 minutes'")
-    second = jobs.create_job(cursor, "https://b.example/", 20)      # the silent first job was 'interrupted'
+    second = jobs.create_job(cursor, "https://b.example/", 20)  # the silent first job was 'interrupted'
     assert jobs.get_job(cursor, first)["status"] == "interrupted" and second > first
 
 
@@ -213,13 +231,15 @@ def test_a_plain_form_without_javascript_goes_back_to_the_page(database):
 
 def test_delete_a_website(database):
     cursor = database["cursor"]
-    cursor.execute("INSERT INTO pages (url, site, title, text, word_count) VALUES "
-                   "('https://a.example/1', 'a.example', 'A', 'alpha text', 2)")
+    cursor.execute(
+        "INSERT INTO pages (url, site, title, text, word_count) VALUES "
+        "('https://a.example/1', 'a.example', 'A', 'alpha text', 2)"
+    )
     jobs.finish_site(cursor, "a.example", "https://a.example/", 20)
     assert [s["pages"] for s in jobs.status(cursor)["sites"]] == [1]
     answer = app.test_client().post("/indexing/sites/a.example/delete", json={})
     assert answer.get_json() == {"deleted_pages": 1}
-    assert database["launched"] == [["--build"]]                         # the index is updated afterwards
+    assert database["launched"] == [["--build"]]  # the index is updated afterwards
     assert jobs.status(cursor)["sites"] == []
 
 
@@ -234,13 +254,17 @@ SITE = {
 
 
 def _page(title, links):
-    body = " ".join(f"{title.lower()} explains how a search engine keeps an inverted index of every term "
-                    f"and its postings, why the crawler obeys robots.txt and waits between requests, "
-                    f"and how a frontier queue of links is visited breadth first. Paragraph {n}."
-                    for n in range(4))
+    body = " ".join(
+        f"{title.lower()} explains how a search engine keeps an inverted index of every term "
+        f"and its postings, why the crawler obeys robots.txt and waits between requests, "
+        f"and how a frontier queue of links is visited breadth first. Paragraph {n}."
+        for n in range(4)
+    )
     anchors = "".join(f'<li><a href="{link}">{link}</a></li>' for link in links)
-    return (f"<!doctype html><html lang='en'><head><title>{title}</title></head><body><main><h1>{title}</h1>"
-            f"<p>{body}</p><ul>{anchors}</ul></main></body></html>")
+    return (
+        f"<!doctype html><html lang='en'><head><title>{title}</title></head><body><main><h1>{title}</h1>"
+        f"<p>{body}</p><ul>{anchors}</ul></main></body></html>"
+    )
 
 
 @pytest.fixture
@@ -259,8 +283,14 @@ def local_site(tmp_path):
 
 def _run_job(database, job_id):
     env = dict(os.environ, DATABASE_URL=database["url"], IRIS_JOB_DELAY="0", IRIS_JOB_LOG_LEVEL="WARNING")
-    done = subprocess.run([sys.executable, "-m", "crawler.index_job", str(job_id)], cwd=ROOT, env=env,
-                          capture_output=True, text=True, timeout=180)
+    done = subprocess.run(
+        [sys.executable, "-m", "crawler.index_job", str(job_id)],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
     assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-4000:]
     return jobs.get_job(database["cursor"], job_id)
 
@@ -272,20 +302,21 @@ def test_a_full_indexing_job_crawls_indexes_and_can_be_searched(database, local_
     assert job["status"] == "done" and job["pages_saved"] == len(SITE)
     queue = job["progress"]["queue"]
     assert queue["size"] == 0 and queue["dequeued"] >= len(SITE) and queue["duplicates"] > 0
-    assert queue["counts"]["saved"] == len(SITE) and queue["counts"]["downloading"] == 0      # every link ended
+    assert queue["counts"]["saved"] == len(SITE) and queue["counts"]["downloading"] == 0  # every link ended
     assert {item["status"] for item in queue["items"]} <= {"saved", "skipped", "error"}
     assert job["progress"]["index"]["documents"] == len(SITE) or job["progress"]["index"]["changed_pages"] == len(SITE)
     site = jobs.site_name(local_site)
-    assert jobs.status(cursor)["sites"] == [dict(jobs.status(cursor)["sites"][0], site=site, pages=len(SITE),
-                                                 start_url=local_site, max_pages=20)]
-    found = app.test_client().get("/search?q=crawl+frontier").get_json()     # "crawl" is on 2 of the 5 pages
+    assert jobs.status(cursor)["sites"] == [
+        dict(jobs.status(cursor)["sites"][0], site=site, pages=len(SITE), start_url=local_site, max_pages=20)
+    ]
+    found = app.test_client().get("/search?q=crawl+frontier").get_json()  # "crawl" is on 2 of the 5 pages
     assert found["total"] == 2 and found["results"][0]["title"] == "The crawl frontier"
 
 
 def test_stop_indexing_ends_the_crawl_and_keeps_what_was_saved(database, local_site):
     cursor = database["cursor"]
     job_id = jobs.create_job(cursor, local_site, 20)
-    jobs.request_stop(cursor)                     # pressed before the first page: the crawl closes at once
+    jobs.request_stop(cursor)  # pressed before the first page: the crawl closes at once
     job = _run_job(database, job_id)
     assert job["status"] == "stopped"
     assert job["pages_saved"] < len(SITE)
@@ -293,8 +324,10 @@ def test_stop_indexing_ends_the_crawl_and_keeps_what_was_saved(database, local_s
 
 
 def test_search_with_no_words_goes_back_to_the_search_box():
-    empty = app.test_client().get("/results?site=flask.palletsprojects.com")    # no "Results for ''"
-    assert empty.status_code == 302 and empty.headers["Location"].endswith("/search-engine?site=flask.palletsprojects.com")
+    empty = app.test_client().get("/results?site=flask.palletsprojects.com")  # no "Results for ''"
+    assert empty.status_code == 302 and empty.headers["Location"].endswith(
+        "/search-engine?site=flask.palletsprojects.com"
+    )
 
 
 def test_search_all_websites_appears_only_with_two_or_more_websites(database, monkeypatch, local_site):
@@ -302,15 +335,17 @@ def test_search_all_websites_appears_only_with_two_or_more_websites(database, mo
     cursor = database["cursor"]
 
     def add(site):
-        cursor.execute("INSERT INTO pages (url, site, title, text, word_count) VALUES (%s, %s, 'A', 'alpha text', 2)",
-                       (f"https://{site}/1", site))
+        cursor.execute(
+            "INSERT INTO pages (url, site, title, text, word_count) VALUES (%s, %s, 'A', 'alpha text', 2)",
+            (f"https://{site}/1", site),
+        )
 
-    add("a.example")                                   # one website: searching it is searching everything
+    add("a.example")  # one website: searching it is searching everything
     html = client.get("/search-engine?site=a.example").get_data(as_text=True)
     assert 'name="site"' not in html and "search all indexed websites" not in html
     assert "search all indexed websites" not in client.get("/results?q=alpha&site=a.example").get_data(as_text=True)
 
-    add("b.example")                                   # two websites: one of them, or all of them
+    add("b.example")  # two websites: one of them, or all of them
     html = client.get("/search-engine?site=a.example").get_data(as_text=True)
     assert '<input type="hidden" name="site" value="a.example">' in html
     assert "Searching only in <b>a.example</b>" in html and "search all indexed websites" in html
@@ -331,8 +366,10 @@ def _start_page_test_site(tmp_path, start_html):
 
 def test_a_start_page_that_is_only_a_menu_still_leads_to_its_links(database, tmp_path):
     """Like https://en.wikipedia.org/wiki/Main_Page: the start page is not saved, its articles are."""
-    _start_page_test_site(tmp_path, "<html><head><title>Main</title></head><body><a href='a.html'>a</a>"
-                                    "<a href='b.html'>b</a></body></html>")
+    _start_page_test_site(
+        tmp_path,
+        "<html><head><title>Main</title></head><body><a href='a.html'>a</a><a href='b.html'>b</a></body></html>",
+    )
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(tmp_path))
     handler.log_message = lambda *args: None
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
@@ -351,12 +388,14 @@ def test_wikipedia_main_page_is_not_saved_but_its_articles_are_followed():
     from crawler.iris_spider import IrisSpider
 
     spider = IrisSpider(start_url="https://en.wikipedia.org/wiki/Main_Page", max_pages=20)
-    html = ("<html><body><a href='/wiki/Web_crawler'>c</a><a href='/wiki/Special:Random'>r</a>"
-            "<a href='https://de.wikipedia.org/wiki/X'>de</a></body></html>")
+    html = (
+        "<html><body><a href='/wiki/Web_crawler'>c</a><a href='/wiki/Special:Random'>r</a>"
+        "<a href='https://de.wikipedia.org/wiki/X'>de</a></body></html>"
+    )
     request = Request("https://en.wikipedia.org/wiki/Main_Page", meta={"site": "en.wikipedia.org", "depth": 0})
     response = HtmlResponse(request.url, body=html.encode(), request=request, headers={"Content-Type": "text/html"})
     followed = [item.url for item in spider.parse(response) if isinstance(item, Request)]
-    assert followed == ["https://en.wikipedia.org/wiki/Web_crawler"]      # not Special: pages, not other languages
+    assert followed == ["https://en.wikipedia.org/wiki/Web_crawler"]  # not Special: pages, not other languages
     assert spider.skipped["start_page_not_saved"] == 1
 
 
@@ -366,10 +405,15 @@ def test_a_start_address_that_redirects_to_www_is_crawled_where_it_moved():
     from crawler.iris_spider import IrisSpider
 
     spider = IrisSpider(start_url="https://example.com/", max_pages=20)
-    request = Request("https://www.example.com/", meta={"site": "example.com", "depth": 0,
-                                                       "redirect_urls": ["https://example.com/"]})
-    response = HtmlResponse(request.url, body=b"<html><body><a href='/docs/a.html'>a</a></body></html>",
-                            request=request, headers={"Content-Type": "text/html"})
+    request = Request(
+        "https://www.example.com/", meta={"site": "example.com", "depth": 0, "redirect_urls": ["https://example.com/"]}
+    )
+    response = HtmlResponse(
+        request.url,
+        body=b"<html><body><a href='/docs/a.html'>a</a></body></html>",
+        request=request,
+        headers={"Content-Type": "text/html"},
+    )
     followed = [item.url for item in spider.parse(response) if isinstance(item, Request)]
     assert followed == ["https://www.example.com/docs/a.html"]
 
@@ -382,14 +426,14 @@ def test_deleting_a_website_also_removes_its_crawl_from_the_indexing_page(databa
     assert jobs.status(cursor)["job"]["id"] == job_id
     app.test_client().post("/indexing/sites/a.example/delete", json={})
     state = jobs.status(cursor)
-    assert state["job"] is None and state["sites"] == []          # no old crawl or queue left on the page
+    assert state["job"] is None and state["sites"] == []  # no old crawl or queue left on the page
     assert "data-job hidden" in app.test_client().get("/indexing").get_data(as_text=True)
 
 
 def test_start_page_has_the_indexing_button_and_a_way_back_to_the_welcome_page(monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     html = app.test_client().get("/search-engine").get_data(as_text=True)
-    assert 'class="history-link" href="/indexing">' in html                      # a button like Search history
+    assert 'class="history-link" href="/indexing">' in html  # a button like Search history
     assert '<a class="home-back" href="/">&larr; Welcome page</a>' in html
 
 
@@ -419,12 +463,16 @@ def test_each_browser_sees_and_searches_only_its_own_websites(database):
     mine, theirs = me.get_cookie("iris_owner").value, friend.get_cookie("iris_owner").value
     assert mine != theirs and len(mine) == 32
 
-    for owner, site, text in ((mine, "mine.example", "crawler frontier queue"),
-                              (theirs, "theirs.example", "crawler robots politeness")):
-        cursor.execute("INSERT INTO pages (url, site, title, text, word_count) VALUES (%s, %s, %s, %s, 3)",
-                       (f"https://{site}/1", site, site, text))
+    for owner, site, text in (
+        (mine, "mine.example", "crawler frontier queue"),
+        (theirs, "theirs.example", "crawler robots politeness"),
+    ):
+        cursor.execute(
+            "INSERT INTO pages (url, site, title, text, word_count) VALUES (%s, %s, %s, %s, 3)",
+            (f"https://{site}/1", site, site, text),
+        )
         jobs.finish_site(cursor, site, f"https://{site}/", 20, owner)
-    jobs.create_job(cursor, "https://theirs.example/", 20, owner=theirs)        # the friend's crawl is running
+    jobs.create_job(cursor, "https://theirs.example/", 20, owner=theirs)  # the friend's crawl is running
     build_index(database["url"], force_full=True)
 
     state = me.get("/indexing/status").get_json()
@@ -433,7 +481,7 @@ def test_each_browser_sees_and_searches_only_its_own_websites(database):
 
     assert [r["url"] for r in me.get("/search?q=frontier").get_json()["results"]] == ["https://mine.example/1"]
     assert [r["url"] for r in friend.get("/search?q=robots").get_json()["results"]] == ["https://theirs.example/1"]
-    assert me.get("/search?q=robots").get_json()["total"] == 0                 # the friend's page stays hidden
+    assert me.get("/search?q=robots").get_json()["total"] == 0  # the friend's page stays hidden
     assert friend.get("/search?q=frontier").get_json()["total"] == 0
 
     # I cannot stop or delete the friend's work, and I am told someone else is indexing
@@ -460,9 +508,12 @@ def test_cached_stemming_gives_the_same_terms_as_the_porter_stemmer():
 
     words = "crawling crawled crawler indexes indexing ranked relational connections Yırtıcı".split()
     porter = PorterStemmer()
-    assert preprocess(" ".join(words)) == [porter.stem(w) for w in "crawling crawled crawler indexes indexing ranked relational connections yirtici".split()]
+    assert preprocess(" ".join(words)) == [
+        porter.stem(w)
+        for w in "crawling crawled crawler indexes indexing ranked relational connections yirtici".split()
+    ]
     preprocess("crawling " * 1000)
-    assert _stem.cache_info().hits >= 999                # each word is stemmed once, then remembered
+    assert _stem.cache_info().hits >= 999  # each word is stemmed once, then remembered
 
 
 def test_the_indexing_page_links_to_search_instead_of_to_itself(monkeypatch):
@@ -495,4 +546,4 @@ def test_stop_while_building_the_index_also_stops_at_once(database):
     assert jobs.request_stop(cursor) is True
     job = jobs.get_job(cursor, job_id)
     assert job["status"] == "stopped" and not job["active"] and job["finished_at"] is not None
-    jobs.create_job(cursor, "https://b.example/", 20)          # the next indexing can start straight away
+    jobs.create_job(cursor, "https://b.example/", 20)  # the next indexing can start straight away

@@ -3,6 +3,7 @@
 These tests describe what the function does TODAY. The index was built with it, so a change here
 means rebuilding the index (python3 -m indexer.build --full); a failing test is the reminder.
 """
+
 from preprocessing.preprocess import preprocess
 
 
@@ -14,7 +15,7 @@ def test_mixed_case_gives_the_same_terms():
 def test_numbers_are_removed_and_split_words():
     assert preprocess("Error 404 in 2026") == ["error"]
     assert preprocess("3.14 1,000 42") == []
-    assert preprocess("python3 html5") == ["python", "html"]      # digits are cut out of words
+    assert preprocess("python3 html5") == ["python", "html"]  # digits are cut out of words
 
 
 def test_porter_stemming_merges_word_forms():
@@ -25,12 +26,19 @@ def test_porter_stemming_merges_word_forms():
 
 def test_url_is_split_into_its_words():
     assert preprocess("https://www.python.org/3/tutorial/classes.html") == [
-        "http", "www", "python", "org", "tutori", "class", "html"]
+        "http",
+        "www",
+        "python",
+        "org",
+        "tutori",
+        "class",
+        "html",
+    ]
 
 
 def test_very_short_words():
-    assert preprocess("a I") == []                       # one-letter stop words are removed
-    assert preprocess("x y db") == ["x", "y", "db"]      # other short words are kept
+    assert preprocess("a I") == []  # one-letter stop words are removed
+    assert preprocess("x y db") == ["x", "y", "db"]  # other short words are kept
 
 
 def test_punctuation_splits_words():

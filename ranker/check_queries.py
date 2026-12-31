@@ -12,6 +12,7 @@ For every query in docs/test-queries.json it reports:
 This is a coverage check, not the evaluation: Precision@10 still needs people to judge the top 10.
 Exit code 1 if any query has no relevant page in the collection.
 """
+
 import argparse
 import json
 import os
@@ -48,8 +49,10 @@ def main(argv=None):
     import psycopg2
 
     queries = json.loads(Path(args.queries).read_text(encoding="utf-8"))
-    lines = ["| ID | Query | Relevant pages in collection | Best rank in top 10 | Time (ms) | Top result |",
-             "| --- | --- | ---: | ---: | ---: | --- |"]
+    lines = [
+        "| ID | Query | Relevant pages in collection | Best rank in top 10 | Time (ms) | Top result |",
+        "| --- | --- | ---: | ---: | ---: | --- |",
+    ]
     missing = []
     with closing(psycopg2.connect(url)) as conn, conn.cursor() as cur:
         for q in queries:
